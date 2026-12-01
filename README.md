@@ -33,7 +33,7 @@
 - 客户端支持多连接并行：每连接独立 `io_context` + 独立 `io_thread`；同一个 `io_context` 只允许由一个线程 `run()`，须先 `Connect()` 再启动 IO 线程（示例中共享的 `clients` 容器由互斥量保护）
 - **HTTP 服务端 `Net::Server::HttpServer`**（基于 Boost.Beast，另需 `boost-beast` / `boost-json`）：`HttpSession` 继承 TCP 的 `Session`，两段式读请求（头 → body，按 `parser->is_done()` 判断，chunked 也正确）、keep-alive 复用、一条请求只回一个响应、请求号配对防止迟到回包串到下一条请求；`httpReplay(body, status)` 同步回包、`httpAsyncReplay(seq, body, status)` 线程安全异步回包，空闲超时回 408、忙超时回 503
 - **HTTP 客户端 `Net::Client::Http`**（出站，另需 `openssl`）：`HttpClient::Send` 同步发起请求，支持 `http` / `https`（TLS 由 OpenSSL 提供）、自定义头与 body、超时、`verifyPeer` 与 `caFile`；用于回调 Cloudflare siteverify、调内部微服务这类出站场景
-- `Common` / `Utils` / `Net` 分层命名，构建期别名与安装后导出名一致，支持 `find_package(CommonNet)` 复用
+- `Common` / `Utils` / `Net` 分层命名，构建期别名与安装后导出名一致，支持 `find_package(jyoushitou-commonnet)` 复用
 - 强制 x64 构建兜底校验（避免与 vcpkg x64 依赖混编报 `LNK1112`）
 
 ## 环境依赖
@@ -92,7 +92,7 @@ NetWorkCommunication/
 │   └── Httpserver/
 │       └── main.cpp             # HTTP 服务端示例，演示同步回包与异步回包（/slow）
 ├── cmake/
-│   └── CommonNetConfig.cmake.in # 安装包配置模板（find_package(CommonNet) 用）（提交）
+│   └── jyoushitou-commonnet-config.cmake.in # 安装包配置模板（find_package(jyoushitou-commonnet) 用）（提交）
 ├── ports/
 │   └── commonnet/               # vcpkg 端口（上位工程用 vcpkg 安装本库）（提交）
 │       ├── vcpkg.json           # 端口清单：包名 commonnet、版本、依赖
@@ -102,7 +102,7 @@ NetWorkCommunication/
 ├── lib/                         # 预留目录：本地第三方二进制/依赖，不提交（当前构建不使用）
 ├── build/                       # 构建产物目录（cmake -B build），不提交，已由 .gitignore 忽略
 ├── out/                         # IDE（VS/CMake 集成）输出目录，不提交，已由 .gitignore 忽略
-├── CMakeLists.txt               # 根构建入口：统一生成 CommonUtils/CommonNetCore/CommonNetServer/CommonNetClient（提交）
+├── CMakeLists.txt               # 根构建入口：统一生成 CommonNetCore/CommonNetServer/CommonNetClient/CommonNetHttpServer/CommonNetHttpClient（提交）
 ├── .clang-format                # 统一代码格式约定（提交）
 ├── .gitignore                   # 忽略 build/out/lib/install/*.lib/*.exe 等产物（提交）
 ├── LICENSE
@@ -162,8 +162,7 @@ cmake --build build --config Debug
 
 | 目标                | 类型       | 说明                                                                                        |
 | ------------------- | ---------- | ------------------------------------------------------------------------------------------- |
-| `CommonUtils`       | INTERFACE  | 前置依赖库 Utils 的转发目标，实际链接 vcpkg 的 `jyoushitou::Utils`（日志 / 时间 / 优雅退出工具） |
-| `CommonNetCore`     | 静态库     | 协议 / 连接核心（`connon/source/NetConnection.cpp`），链接 `CommonUtils`                    |
+| `CommonNetCore`     | 静态库     | 协议 / 连接核心（`connon/source/NetConnection.cpp`），链接 `jyoushitou::Utils`               |
 | `CommonNetServer`   | 静态库     | 服务端（`Server/source/NetServer.cpp`），链接 `CommonNetCore`                               |
 | `CommonNetClient`   | 静态库     | 客户端（`Client/source/NetClient.cpp`），链接 `CommonNetCore`                               |
 | `CommonNetHttpServer` | 静态库   | HTTP 服务端（`HttpServer/source/NetHttpServer.cpp`），链接 `CommonNetServer` + `Boost::beast` / `Boost::json`（`-DCOMMONNET_BUILD_HTTP_SERVER=OFF` 可关闭） |
@@ -171,9 +170,9 @@ cmake --build build --config Debug
 | `Server` / `Client` / `HttpServer` | 可执行文件 | 示例程序，位于构建目录 `examples/` 下（`-DCOMMONNET_BUILD_EXAMPLES=OFF` 可关闭） |
 
 > **命名层级**：`Common`(大功能) → `Utils` / `Net`(小功能) → `Core` / `Server` / `Client`(具体库)。
-> **CMake 别名**（构建期别名与安装后导出名一致）：`Common::Utils`、`Common::Net::Core`、`Common::Net::Server`、`Common::Net::Client`、`Common::Net::HttpServer`、`Common::Net::HttpClient`。
-> **依赖链**：`CommonUtils` ← `CommonNetCore` ←（`CommonNetServer` / `CommonNetClient`）。
-> `CommonUtils` 本身不含实现，只是把 vcpkg 的 `jyoushitou::Utils` 转发出去；
+> **CMake 别名**（构建期别名与安装后导出名一致）：`jyoushitou::Net::Core`、`jyoushitou::Net::Server`、`jyoushitou::Net::Client`、`jyoushitou::Net::HttpServer`、`jyoushitou::Net::HttpClient`。
+> **依赖链**：`jyoushitou::Utils` ← `CommonNetCore` ←（`CommonNetServer` / `CommonNetClient`）。
+> Utils 直接以官方导入目标 `jyoushitou::Utils` 参与链接（不再包一层转发目标）；
 > 因此 `Utils.h` / `Message.h` / `UtilsExport.h`、`Utils_STATIC_DEFINE`、`Threads::Threads`
 > 全部由该导入目标按构建形态自动下发，工程里不再手工维护任何 Utils 宏与库路径。
 
@@ -187,30 +186,30 @@ cmake --build build --config Debug
 
 #### 方式一：vcpkg 端口（推荐给上位工程）
 
-本仓库内置 vcpkg 端口（`ports/commonnet/`），装好之后上位工程不必再关心头文件路径与库搜索路径：
+本仓库内置 vcpkg 端口（`ports/jyoushitou-commonnet/`），装好之后上位工程不必再关心头文件路径与库搜索路径：
 
 ```powershell
 # 开发方式（端口就在源码仓库里）：直接拿当前工作区当源码，改完重装即生效，免 push 免联网。
 # 注意两个 --overlay-ports 都要给：commonnet 依赖 jyoushitou-utils，而它的端口在 Utils 仓库里，
 # 只指 Net 的 ports 会让 vcpkg 报 "Could not find a port named 'jyoushitou-utils'"。
-vcpkg install commonnet:x64-windows `
+vcpkg install jyoushitou-commonnet:x64-windows `
     --overlay-ports=D:\WebService_Project\Common_CPP\Net\ports `
     --overlay-ports=D:\WebService_Project\Common_CPP\Utils\ports
 
 # 改了 Net 源码之后必须重装，且 --no-binarycaching 不能省（否则 vcpkg 认为「已装好」直接跳过）
-vcpkg remove commonnet:x64-windows
-vcpkg install commonnet:x64-windows --no-binarycaching `
+vcpkg remove jyoushitou-commonnet:x64-windows
+vcpkg install jyoushitou-commonnet:x64-windows --no-binarycaching `
     --overlay-ports=D:\WebService_Project\Common_CPP\Net\ports `
     --overlay-ports=D:\WebService_Project\Common_CPP\Utils\ports
 ```
 
 > 不想每次都打两个 `--overlay-ports`，可以在工程里放一个 `vcpkg-configuration.json`，
-> 把两个目录写进 `"overlay-ports": [...]`，之后命令只留 `vcpkg install commonnet:x64-windows`。
+> 把两个目录写进 `"overlay-ports": [...]`，之后命令只留 `vcpkg install jyoushitou-commonnet:x64-windows`。
 
 > **前提：Boost 已由 vcpkg 装好**（本机为 1.90.0，无需再动）：
 > `vcpkg install boost-asio:x64-windows boost-system:x64-windows boost-beast:x64-windows boost-json:x64-windows openssl:x64-windows`
 >
-> `ports/commonnet/vcpkg.json` **故意没有声明** boost 依赖：一旦声明，vcpkg 会按端口树的版本
+> `ports/jyoushitou-commonnet/vcpkg.json` **故意没有声明** boost 依赖：一旦声明，vcpkg 会按端口树的版本
 > （当前 1.92.0）把整棵 Boost 重装一遍，而本机访问 GitHub 超时，`boost-cmake` 下载三次失败后直接
 > `BUILD_FAILED`。所以装之前先 `--dry-run` 确认计划里**只有 commonnet**（外加两个无源码的
 > `vcpkg-cmake` / `vcpkg-cmake-config`，它们不联网）。换到能联网的机器、或想让端口元数据自洽时，
@@ -219,12 +218,12 @@ vcpkg install commonnet:x64-windows --no-binarycaching `
 上位工程只要两行：
 
 ```cmake
-find_package(CommonNet CONFIG REQUIRED)
-target_link_libraries(你的目标 PRIVATE Common::Net::Server Common::Net::Client)
+find_package(jyoushitou-commonnet CONFIG REQUIRED)
+target_link_libraries(你的目标 PRIVATE jyoushitou::Net::Server jyoushitou::Net::Client)
 ```
 
 配置时带上 vcpkg 工具链即可，**不需要**再传 `CMAKE_PREFIX_PATH`：包落在
-`<vcpkg>/installed/x64-windows/share/commonnet/`，vcpkg 工具链会自动把它加进搜索路径。
+`<vcpkg>/installed/x64-windows/share/jyoushitou-commonnet/`，vcpkg 工具链会自动把它加进搜索路径。
 
 > 端口只产出**静态库**（端口内把 `VCPKG_LIBRARY_LINKAGE` 钉成 static）：Net 的公开头文件没有导出宏，
 > 动态化会编出导出表为空的 DLL，连导入库都生成不出来，下游表现为 `LNK1104` / `LNK2019`。
@@ -246,8 +245,8 @@ cmake --install build --config Release
 安装后在别的工程里引用（这时要自己给出 `CMAKE_PREFIX_PATH`）：
 
 ```cmake
-find_package(CommonNet CONFIG REQUIRED)
-target_link_libraries(你的目标 PRIVATE Common::Net::Core)
+find_package(jyoushitou-commonnet CONFIG REQUIRED)
+target_link_libraries(你的目标 PRIVATE jyoushitou::Net::Core)
 ```
 
 ```powershell
@@ -256,10 +255,10 @@ cmake -B build `
     -DCMAKE_PREFIX_PATH=<安装目录>
 ```
 
-> 两种方式都**不把 Utils / Boost 打进包里**：`CommonNetConfig.cmake` 会自行
+> 两种方式都**不把 Utils / Boost 打进包里**：`jyoushitou-commonnet-config.cmake` 会自行
 > `find_dependency(Boost CONFIG COMPONENTS system)` 与 **`find_dependency(jyoushitou-utils CONFIG)`**，
 > 到 vcpkg 里把两者找回来。所以下游**也必须**用 vcpkg 工具链配置。
-> 安装目录里只有 CommonNet 自己的四个静态库与四个公开头文件。
+> 安装目录里只有 jyoushitou-commonnet 自己的四个静态库与四个公开头文件。
 
 ### 运行
 
@@ -527,7 +526,7 @@ else
 }
 ```
 
-链接：`target_link_libraries(你的目标 PRIVATE Common::Net::HttpClient)`。
+链接：`target_link_libraries(你的目标 PRIVATE jyoushitou::Net::HttpClient)`。
 
 要点：
 
@@ -666,7 +665,7 @@ constexpr auto name     = Net::MsgId::NameOf(1);            // "ServerTimeout"
 
 ## 已知问题与修复记录
 
-- **Utils 前置库改为消费 vcpkg 的 jyoushitou-utils 包**：原先工程把 Utils 工程编出的预编译静态库（`lib/Utils.lib` + `lib/Utilsd.lib`）用 IMPORTED 目标手工接入，并自己下发 `Utils_STATIC_DEFINE`、自己安装库与头文件——产物来源与 `/MD`、`/MDd` 的匹配全靠人工维护，Debug 配置一旦缺少对应产物就会静默退回 Release 版并报 `LNK2038`。现改为 `find_package(jyoushitou-utils CONFIG REQUIRED)` + `jyoushitou::Utils`：包含目录、C++17 要求、`Threads::Threads`、以及静态形态下的 `Utils_STATIC_DEFINE` 都由导入目标自动下发，Release/Debug 两份产物（`Utils.dll`/`debug/bin/Utils.dll`）按配置自动选择。`CommonUtils`保留为`Common::Utils`的转发目标，三个库与下游用法不变；安装包不再携带 Utils 的库与头文件，改由`CommonNetConfig.cmake`中新增的`find_dependency(jyoushitou-utils CONFIG)` 找回。`Message.h`/`Utils.h`也随该包提供，不再位于`connon/`。
+- **Utils 前置库改为消费 vcpkg 的 jyoushitou-utils 包**：原先工程把 Utils 工程编出的预编译静态库（`lib/Utils.lib` + `lib/Utilsd.lib`）用 IMPORTED 目标手工接入，并自己下发 `Utils_STATIC_DEFINE`、自己安装库与头文件——产物来源与 `/MD`、`/MDd` 的匹配全靠人工维护，Debug 配置一旦缺少对应产物就会静默退回 Release 版并报 `LNK2038`。现改为 `find_package(jyoushitou-utils CONFIG REQUIRED)` + `jyoushitou::Utils`：包含目录、C++17 要求、`Threads::Threads`、以及静态形态下的 `Utils_STATIC_DEFINE` 都由导入目标自动下发，Release/Debug 两份产物（`Utils.dll`/`debug/bin/Utils.dll`）按配置自动选择。`CommonUtils`保留为`jyoushitou::Utils`的转发目标，三个库与下游用法不变（**后续命名重构已取消这一层**，改为直接链接 `jyoushitou::Utils`）；安装包不再携带 Utils 的库与头文件，改由`jyoushitou-commonnet-config.cmake`中新增的`find_dependency(jyoushitou-utils CONFIG)` 找回。`Message.h`/`Utils.h`也随该包提供，不再位于`connon/`。
 
 - **`Utils::serviceID` 重复定义**（`examples/Server|Client/main.cpp`）：旧版 Utils 头文件里 `serviceID` 只有 `extern` 声明、库里没有定义，示例程序只能自己补一份 `std::atomic<ServiceID> Utils::serviceID{ServiceID::Test};`。vcpkg 的 jyoushitou-utils 包已由 `Utils.dll` 导出该符号（`extern Utils_API std::atomic<ServiceID> serviceID;`，消费侧展开为 `dllimport`），再给出定义会直接编译报错 `C2491`（绕过去也会 `LNK2005`），故两处自定义定义均已删除，改为运行时赋值 `Utils::serviceID = RPCGateway;`。
 
