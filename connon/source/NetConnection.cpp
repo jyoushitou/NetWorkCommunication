@@ -251,7 +251,7 @@ namespace Net
 
         if (ec)
         {
-            Utils::Out::outErr("关闭NoDelay时出现错误（只影响性能，不会对于消息传递有影响）：" + ec.what());
+            Utils::Out::outWarn("关闭NoDelay时出现错误（只影响性能，不会对于消息传递有影响）：" + ec.what());
         }
     }
 
@@ -281,7 +281,7 @@ namespace Net
             return;
         }
 
-        Utils::Out::outMsg("正在关闭socket");
+        Utils::Out::outDebug("正在关闭socket");
 
         // 关闭socket时查看错误码
         boost::system::error_code ec;
@@ -324,7 +324,7 @@ namespace Net
             return;
         }
 
-        Utils::Out::outMsg("正在关闭Session");
+        Utils::Out::outDebug("正在关闭Session");
 
         if (sending)
         {
@@ -437,7 +437,7 @@ namespace Net
 
                                         if (ec == boost::asio::error::eof || ec == boost::asio::error::connection_reset)
                                         {
-                                            Utils::Out::outMsg("对端已断开连接");
+                                            Utils::Out::outDebug("对端已断开连接");
                                         }
                                         else
                                         {
@@ -472,12 +472,12 @@ namespace Net
                                         return;
                                     }
 
-                                    Utils::Out::outMsg("解析完成！ID：" + std::to_string(msg_id) + "，长度：" +
+                                    Utils::Out::outDebug("解析完成！ID：" + std::to_string(msg_id) + "，长度：" +
                                                        std::to_string(msg_len));
                                     // 判断是否处于关闭状态
                                     if (closing)
                                     {
-                                        Utils::Out::outMsg("正处在关闭连接,拒绝接收新消息");
+                                        Utils::Out::outDebug("正处在关闭连接,拒绝接收新消息");
 
                                         // 关闭连接
                                         stopToClose();
@@ -555,7 +555,7 @@ namespace Net
                                     // 消息转换为string类型
                                     std::string msg(recvNode->getBuf(), recvNode->getCurLen());
 
-                                    Utils::Out::outMsg("消息接收完成");
+                                    Utils::Out::outDebug("消息接收完成");
 
                                     // 更新函数
                                     updateTime();
@@ -733,7 +733,7 @@ namespace Net
         // 保活
         auto self = shared_from_this();
 
-        Utils::Out::outNetMsg(send_node->getID(), "发送消息");
+        Utils::Out::outDebug("发送消息，id=" + std::to_string(send_node->getID()));
 
         // 异步发送
         boost::asio::async_write(socket, boost::asio::buffer(send_node->getBuf(), send_node->getCurLen()),
@@ -767,7 +767,7 @@ namespace Net
                                      }
                                      else
                                      {
-                                         Utils::Out::outMsg("发送完毕");
+                                         Utils::Out::outDebug("发送完毕");
                                          // 为空更新发送队列变量
                                          sending = false;
                                          // 判断是否为关闭状态

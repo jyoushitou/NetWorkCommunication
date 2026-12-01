@@ -155,7 +155,7 @@ namespace Net::Server::HttpServer
         // 请求头 / 请求体上限：非正数回退为默认 10MB
         if (maxHttpSendBufLen <= 0)
         {
-            Utils::Out::outErr("maxHttpSendBufLen 非法，已回退为默认1024*1024*10");
+            Utils::Out::outWarn("maxHttpSendBufLen 非法，已回退为默认1024*1024*10");
         }
         this->maxHttpSendBufLen = (maxHttpSendBufLen > 0) ? maxHttpSendBufLen : 1024 * 1024 * 10;
 
@@ -237,7 +237,7 @@ namespace Net::Server::HttpServer
                 // 超限会在这里拿到 body_limit，必须回 413 而不是直接断连
                 if (ec == boost::beast::http::error::body_limit)
                 {
-                    Utils::Out::outErr("HTTP 请求体超过上限（Content-Length 超限），返回 413");
+                    Utils::Out::outWarn("HTTP 请求体超过上限（Content-Length 超限），返回 413");
                     // 对端很可能还在灌数据：先排空再关，避免 RST 把 413 冲掉
                     self->drainAfterReply = true;
                     self->httpReplay(ErrorBody("payload too large"),
@@ -249,7 +249,7 @@ namespace Net::Server::HttpServer
                 // 不要再让客户端对着「连接被重置」猜原因
                 if (ec == boost::beast::http::error::header_limit)
                 {
-                    Utils::Out::outErr("HTTP 请求头超过上限，返回 431");
+                    Utils::Out::outWarn("HTTP 请求头超过上限，返回 431");
                     self->drainAfterReply = true; // 对端可能还有头没发完：先排空再关
                     self->httpReplay(ErrorBody("request header fields too large"),
                                      boost::beast::http::status::request_header_fields_too_large);
@@ -259,7 +259,7 @@ namespace Net::Server::HttpServer
                 // 连接错误 / 报文非法 / 头过大：流已经不可用，只能关连接
                 if (ec)
                 {
-                    Utils::Out::outErr("HTTP 读取请求头失败：" + ec.message());
+                    Utils::Out::outWarn("HTTP 读取请求头失败：" + ec.message());
                     self->errCloseSession();
                     return;
                 }
@@ -342,7 +342,7 @@ namespace Net::Server::HttpServer
                                            // 后断开 （parser->is_done() 为 false，httpReplay 会自动不复用连接）
                                            if (ec == boost::beast::http::error::body_limit)
                                            {
-                                               Utils::Out::outErr("HTTP 请求体超过上限，返回 413");
+                                               Utils::Out::outWarn("HTTP 请求体超过上限，返回 413");
                                                // 剩余 body 还在路上：先排空再关，避免 RST 把 413 冲掉
                                                self->drainAfterReply = true;
                                                self->httpReplay(ErrorBody("payload too large"),
@@ -365,7 +365,7 @@ namespace Net::Server::HttpServer
 
                                            if (ec)
                                            {
-                                               Utils::Out::outErr("HTTP 读取请求体失败：" + ec.message());
+                                               Utils::Out::outWarn("HTTP 读取请求体失败：" + ec.message());
                                                self->errCloseSession();
                                                return;
                                            }
@@ -458,14 +458,14 @@ namespace Net::Server::HttpServer
     {
         if (isClosed())
         {
-            Utils::Out::outErr("会话关闭中，此次发送不发送");
+            Utils::Out::outDebug("会话关闭中，此次发送不发送");
             return false;
         }
 
         // 一条请求只允许写出一条响应报文
         if (replied.exchange(true))
         {
-            Utils::Out::outErr("本次 HTTP 请求已经回过包，忽略重复响应");
+            Utils::Out::outWarn("本次 HTTP 请求已经回过包，忽略重复响应");
             return false;
         }
 
@@ -590,7 +590,7 @@ namespace Net::Server::HttpServer
                               // 关键：迟到/重复的回包不能拿去答下一条请求
                               if (seq != self->reqSeq.load(std::memory_order_relaxed))
                               {
-                                  Utils::Out::outErr("HTTP 异步回包序号不匹配（迟到回包），已丢弃");
+                                  Utils::Out::outWarn("HTTP 异步回包序号不匹配（迟到回包），已丢弃");
                                   return;
                               }
 
@@ -741,7 +741,7 @@ namespace Net::Server::HttpServer
         // 设置会话忙时最多超时挨踢时间（非正数回退为 60 秒）
         if (httpSessionTimeOut <= 0)
         {
-            Utils::Out::outErr("httpSessionTimeOut 非法（" + std::to_string(httpSessionTimeOut) +
+            Utils::Out::outWarn("httpSessionTimeOut 非法（" + std::to_string(httpSessionTimeOut) +
                                "），已回退为默认 60 秒");
         }
         this->httpSessionTimeOut = (httpSessionTimeOut > 0) ? httpSessionTimeOut : 60;
@@ -749,7 +749,7 @@ namespace Net::Server::HttpServer
         // 判断httpTimeOut、httpCheckTime是否合法
         if (httpTimeOut <= 0 || httpCheckTime <= 0)
         {
-            Utils::Out::outErr("httpTimeOut / httpCheckTime 非法，已回退为默认 60 秒");
+            Utils::Out::outWarn("httpTimeOut / httpCheckTime 非法，已回退为默认 60 秒");
         }
 
         // 初始化每个 session 的请求头 / 请求体上限
@@ -762,7 +762,7 @@ namespace Net::Server::HttpServer
         // 判断maxHttpSendBufLen是否合法
         if (maxHttpSendBufLen <= 0)
         {
-            Utils::Out::outErr("maxHttpSendBufLen 非法，已回退为默认1024*1024*10");
+            Utils::Out::outWarn("maxHttpSendBufLen 非法，已回退为默认1024*1024*10");
         }
 
         httpRunning.store(false);
@@ -844,7 +844,7 @@ namespace Net::Server::HttpServer
         // 判断是否已经启动（幂等：已在运行时只打印提示）
         if (httpRunning.load())
         {
-            Utils::Out::outMsg("HTTP 服务器已经在运行监听了");
+            Utils::Out::outWarn("HTTP 服务器已经在运行监听了");
             return;
         }
 
@@ -930,7 +930,7 @@ namespace Net::Server::HttpServer
                     {
                         if (ec == boost::asio::error::bad_descriptor)
                         {
-                            Utils::Out::outErr("HTTP 监听器已失效，停止 accept：" + ec.message());
+                            Utils::Out::outWarn("HTTP 监听器已失效，停止 accept：" + ec.message());
                             {
                                 std::lock_guard<std::mutex> lock(queueHttpMutex);
                                 httpRunning.store(false);
@@ -939,7 +939,7 @@ namespace Net::Server::HttpServer
                             queueHttpCV.notify_all();
                             return;
                         }
-                        Utils::Out::outErr("HTTP accept 错误: " + ec.message());
+                        Utils::Out::outWarn("HTTP accept 错误: " + ec.message());
                     }
 
                     // 记录重试次数
@@ -963,7 +963,7 @@ namespace Net::Server::HttpServer
                 // 连接数上限：达到上限就立刻关掉这条新连接，避免句柄/内存被吃光
                 if (maxConnections > 0 && httpSessions.size() >= static_cast<std::size_t>(maxConnections))
                 {
-                    Utils::Out::outErr("HTTP 连接数已达上限 " + std::to_string(maxConnections) + "，拒绝新连接");
+                    Utils::Out::outWarn("HTTP 连接数已达上限 " + std::to_string(maxConnections) + "，拒绝新连接");
                     boost::system::error_code ignored;
                     sock->close(ignored);
                     startAccept();

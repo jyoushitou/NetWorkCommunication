@@ -2,7 +2,7 @@
 #  CommonNet 的 vcpkg 端口脚本（逐行注释版）
 # -----------------------------------------------------------------------------
 #  端口 = 「怎么把这份源码编成包」的说明书，vcpkg 读它来构建并安装 commonnet。
-#  本文件与 utils 端口同构（源码定位 / 库类型 / 配置 / 安装 / 附随文件 五段），
+#  本文件与 jyoushitou-utils 端口同构（源码定位 / 库类型 / 配置 / 安装 / 附随文件 五段），
 #  差异只有两处，都在下面对应位置写明了原因：
 #    ① 包名是 CommonNet（大写 C/N），包配置文件装在 lib/cmake/CommonNet；
 #    ② 一律编静态库，不跟随三元组的链接方式。
@@ -53,7 +53,7 @@ endif() # 源码来源判定结束
 # -----------------------------------------------------------------------------
 # 2. 库类型：一律静态
 # -----------------------------------------------------------------------------
-# utils 端口在这里把 VCPKG_LIBRARY_LINKAGE 翻译成 BUILD_SHARED_LIBS，commonnet 不能
+# jyoushitou-utils 端口在这里把 VCPKG_LIBRARY_LINKAGE 翻译成 BUILD_SHARED_LIBS，commonnet 不能
 # 照抄：Net 的公开头文件（NetConnection.h / NetServer.h / NetClient.h /
 # NetHttpServer.h）里没有任何 __declspec(dllexport) / 导出宏，动态化会编出「导出表为空」
 # 的 DLL —— 连导入库都生成不出来，下游链接直接 LNK1104 / LNK2019，而构建期发现不了。

@@ -43,7 +43,7 @@ namespace Net
             // 非正数（含负数）回退为默认 60 秒：负数会让 timeOut() 恒为真，会话一进巡检就被秒关
             if (timeout <= 0)
             {
-                Utils::Out::outErr("timeout 非法（" + std::to_string(timeout) + "），已回退为默认 60 秒");
+                Utils::Out::outWarn("timeout 非法（" + std::to_string(timeout) + "），已回退为默认 60 秒");
             }
             this->timeout = (timeout > 0) ? timeout : 60;
 
@@ -62,7 +62,7 @@ namespace Net
         {
             // 只提示"收到了多大的一条消息"，不打消息体：
             // 业务口是 protobuf 二进制，直接往控制台打会刷屏，还会把终端编码搞乱
-            Utils::Out::outNetMsg(msg_id, "收到客户端消息，长度 " + std::to_string(msg.size()) + " 字节");
+            Utils::Out::outDebug("收到客户端消息，id=" + std::to_string(msg_id) + "，长度 " + std::to_string(msg.size()) + " 字节");
 
             // 获得自身指针
             auto self = getSession();
@@ -70,7 +70,7 @@ namespace Net
             // 约定：msg_id == Net::MsgId::Exit(0) 即退出，直接关会话，不进入业务回调
             if (msg_id == Net::MsgId::Exit)
             {
-                Utils::Out::outMsg("收到退出 ID(0)，关闭会话");
+                Utils::Out::outDebug("收到退出 ID(0)，关闭会话");
                 closeSession();
                 return;
             }
@@ -118,18 +118,18 @@ namespace Net
         {
             if (msg.empty())
             {
-                Utils::Out::outErr("消息为空或者消息id错误");
+                Utils::Out::outWarn("消息为空或者消息id错误");
                 return false;
             }
 
             if (msg.size() > static_cast<std::size_t>(MAX_LENGTH))
             {
-                Utils::Out::outErr("消息过长（" + std::to_string(msg.size()) + " > " + std::to_string(MAX_LENGTH) +
+                Utils::Out::outWarn("消息过长（" + std::to_string(msg.size()) + " > " + std::to_string(MAX_LENGTH) +
                                    "），已丢弃");
                 return false;
             }
 
-            Utils::Out::outMsg("正在发送回复数据");
+            Utils::Out::outDebug("正在发送回复数据");
 
             // 发送数据
             toSend(msg_id, msg);
@@ -217,7 +217,7 @@ namespace Net
         /// @note
         void Session::forceClose()
         {
-            Utils::Out::outErr("会话优雅关闭超过宽限期，强制断开");
+            Utils::Out::outWarn("会话优雅关闭超过宽限期，强制断开");
             errToClose();
         }
 
@@ -269,13 +269,13 @@ namespace Net
             // 判断timeOut、checkTime是否合法
             if (timeOut <= 0 || checkTime <= 0)
             {
-                Utils::Out::outErr("timeOut / checkTime 非法，已回退为默认 60 秒");
+                Utils::Out::outWarn("timeOut / checkTime 非法，已回退为默认 60 秒");
             }
 
             // 初始化每个 session 的发送队列上限（非正数含负数都回退为 10MB）
             if (maxSendBufLen <= 0)
             {
-                Utils::Out::outErr("maxSendBufLen 非法，已回退为默认1024*1024*10");
+                Utils::Out::outWarn("maxSendBufLen 非法，已回退为默认1024*1024*10");
             }
             this->maxSendBufLen = (maxSendBufLen > 0) ? maxSendBufLen : 1024 * 1024 * 10;
 
@@ -354,7 +354,7 @@ namespace Net
             // 判断是否已经启动（幂等：已在运行时只打印提示，绝不能去 join 自己那一轮的线程）
             if (running.load())
             {
-                Utils::Out::outMsg("服务器已经在运行监听了");
+                Utils::Out::outWarn("服务器已经在运行监听了");
                 return;
             }
 
@@ -473,7 +473,7 @@ namespace Net
                         // 连接数上限：达到上限就立刻关掉这条新连接，避免句柄/内存被吃光
                         if (maxConnections > 0 && sessions.size() >= static_cast<std::size_t>(maxConnections))
                         {
-                            Utils::Out::outErr("连接数已达上限 " + std::to_string(maxConnections) + "，拒绝新连接");
+                            Utils::Out::outWarn("连接数已达上限 " + std::to_string(maxConnections) + "，拒绝新连接");
                             boost::system::error_code ignored;
                             sock->close(ignored);
                             startAccept();
@@ -592,7 +592,7 @@ namespace Net
                                               {
                                                   if (it->busyTimedOut(sessionTimeOut))
                                                   {
-                                                      Utils::Out::outErr("回包时间过长");
+                                                      Utils::Out::outWarn("回包时间过长");
                                                       // 发不发得出去都要关：原来只在发送成功时才关，失败会让这条连接永久占着
                                                       it->reply(ServerBusyTimeoutMsgId, "bussing timeout");
                                                       it->closeSession();

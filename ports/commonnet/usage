@@ -10,7 +10,7 @@ commonnet 提供 CMake 包配置文件，使用 find_package 即可引入：
     Common::Net::Client      TCP 客户端（NetClient.h）
     Common::Net::HttpServer  HTTP 服务端（NetHttpServer.h，基于 Boost.Beast）
     Common::Net::HttpClient  出站 HTTP 客户端（NetHttpClient.h，支持 http / https）
-    Common::Utils            Utils::Utils 的转发目标（日志 / 时间 / 优雅退出）
+    Common::Utils            jyoushitou::Utils 的转发目标（日志 / 时间 / 优雅退出）
 
 导入目标已自带：
 
@@ -20,12 +20,12 @@ commonnet 提供 CMake 包配置文件，使用 find_package 即可引入：
   - MSVC 下自动带 /utf-8（公开头文件是 UTF-8 无 BOM，缺了它注释会吃掉换行）
   - Boost::system；HTTP 服务端另带 Boost::beast / Boost::json
   - Common::Net::HttpClient 另带 OpenSSL::SSL / OpenSSL::Crypto（https 的 TLS）
-  - find_package 时自动 find_dependency(Boost CONFIG)、find_dependency(Utils CONFIG)，
+  - find_package 时自动 find_dependency(Boost CONFIG)、find_dependency(jyoushitou-utils CONFIG)，
     以及 find_dependency(OpenSSL)
 
-前置条件：本包不携带 Utils 的源码与库，utils 包必须已经装在 vcpkg 里；
+前置条件：本包不携带 Utils 的源码与库，jyoushitou-utils 包必须已经装在 vcpkg 里；
 出站客户端还需要 openssl 端口（vcpkg 装 commonnet 时会一并拉取）。
-因为 utils 不是官方端口，装 commonnet 时要同时给出两个 overlay 目录：
+因为 jyoushitou-utils 不是官方端口，装 commonnet 时要同时给出两个 overlay 目录：
 
     vcpkg install commonnet:x64-windows ^
         --overlay-ports=<Net 仓库>\ports ^
@@ -40,7 +40,7 @@ commonnet 提供 CMake 包配置文件，使用 find_package 即可引入：
 因此端口把链接方式钉成 static —— 三元组是 x64-windows 还是 x64-windows-static，
 拿到的都是 .lib。
 
-运行时是否需要 Utils.dll 取决于 utils 包的三元组：
+运行时是否需要 Utils.dll 取决于 jyoushitou-utils 包的三元组：
 
   - x64-windows        -> 需要 Utils.dll（用 CMake + vcpkg 工具链时 applocal 会自动拷到 exe 旁）
   - x64-windows-static -> 全静态，无需 DLL

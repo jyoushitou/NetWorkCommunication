@@ -20,7 +20,7 @@
 constexpr unsigned short HttpPort = 27080;
 
 /// @brief 服务 ID 的存放位置说明
-/// @details serviceID 由 vcpkg 的 utils 包（Utils.dll）定义并导出，使用方只需在运行时赋值，
+/// @details serviceID 由 vcpkg 的 jyoushitou-utils 包（Utils.dll）定义并导出，使用方只需在运行时赋值，
 ///          不要在消费侧再给定义（会与 Utils.dll 冲突）。
 /// @note 见 main() 里的 Utils::serviceID = RPCGateway;
 
@@ -29,8 +29,15 @@ int main()
     // 控制台 / 日志目录 / 退出事件与信号处理（含 Ctrl+C、关闭窗口）
     Utils::init();
 
-    // 设置当前服务 ID（决定日志里的服务名）
-    Utils::serviceID = RPCGateway;
+    // 服务编号优先取 service.txt（init() 已自动加载）；读不到才回退到内置值
+    const auto serviceCfg = Utils::currentServiceConfig();
+    if (!serviceCfg.fromFile)
+    {
+        Utils::serviceID = RPCGateway;
+        Utils::Out::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error +
+                            "），回退为 RPCGateway");
+    }
+    Utils::Out::outMsg("服务编号：" + Utils::serviceName());
 
     boost::asio::io_context io;
 

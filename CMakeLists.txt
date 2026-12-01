@@ -84,7 +84,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE) # 调用方没有显式指定工具链时�
         endif()
     endif()
 
-    # 命中则启用；未命中不立即失败，留给下面 find_package(Utils) 决定
+    # 命中则启用；未命中不立即失败，留给下面 find_package(jyoushitou-utils) 决定
     # （单配置生成器如 Ninja 必须在 project() 之前设定工具链，多配置生成器可稍后再找）
     if(_commonnet_vcpkg_root)
         # 统一成绝对路径：万一 VCPKG_ROOT 给的是相对路径，写进工具链变量后
@@ -167,15 +167,15 @@ endif()
 # 就会写进目标的 INSTALL_INTERFACE，故在定义目标之前先引入
 include(GNUInstallDirs) # 引入 GNU 标准安装目录变量：include / lib / bin（Windows 上同样适用，且可被 -DCMAKE_INSTALL_LIBDIR=... 覆盖）
 
-# ── 查找依赖库：Utils（前置库，vcpkg 的 utils 端口）与 Boost ──────
-#   Utils —— 导入目标 Utils::Utils，提供 Utils.h / Message.h / UtilsExport.h
+# ── 查找依赖库：Utils（前置库，vcpkg 的 jyoushitou-utils 端口）与 Boost ──────
+#   Utils —— 导入目标 jyoushitou::Utils，提供 Utils.h / Message.h / UtilsExport.h
 #   Boost —— 提供 asio（纯头文件）与 system
 #
 # 两级查找：先按调用方给定的路径找；找不到再尝试从 vcpkg 安装目录补一条搜索路径。
 # 这样"VCPKG_ROOT 指向别处"或"调用方自己指定了工具链"的情况都能兼容。
-find_package(Utils CONFIG QUIET)
+find_package(jyoushitou-utils CONFIG QUIET)
 
-if(NOT Utils_FOUND)
+if(NOT jyoushitou-utils_FOUND)
     # 从工具链路径回溯 vcpkg 安装根（工具链形如 <root>/scripts/buildsystems/vcpkg.cmake），
     # 补一条 installed/<triplet> 搜索路径后重试。
     # 注意：这里必须显式给出三元组作为兜底 —— 不能依赖 vcpkg 工具链里已经算好的
@@ -186,16 +186,16 @@ if(NOT Utils_FOUND)
             set(VCPKG_TARGET_TRIPLET "x64-windows" CACHE STRING "vcpkg 三元组（仅用于依赖搜索兜底）")
         endif()
         list(APPEND CMAKE_PREFIX_PATH "${_commonnet_vcpkg_from_tc}/installed/${VCPKG_TARGET_TRIPLET}")
-        find_package(Utils CONFIG QUIET)
+        find_package(jyoushitou-utils CONFIG QUIET)
     endif()
 endif()
 
-if(NOT Utils_FOUND)
+if(NOT jyoushitou-utils_FOUND)
     message(FATAL_ERROR
-        "未找到 Utils 前置库（vcpkg 的 utils 端口，提供 Utils.h / Message.h / UtilsExport.h）。\n"
+        "未找到 Utils 前置库（vcpkg 的 jyoushitou-utils 端口，提供 Utils.h / Message.h / UtilsExport.h）。\n"
         "请任选一种方式解决：\n"
         "  1. 安装依赖（推荐）：\n"
-        "         vcpkg install utils:x64-windows boost-asio:x64-windows boost-system:x64-windows\n"
+        "         vcpkg install jyoushitou-utils:x64-windows boost-asio:x64-windows boost-system:x64-windows\n"
         "  2. 指定 vcpkg 位置（三种等价写法）：\n"
         "         cmake -B build -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake\n"
         "         set VCPKG_ROOT=<vcpkg>  然后重新配置\n"
@@ -225,25 +225,25 @@ function(common_net_options target) # 定义辅助函数：给目标统一加语
     endif() # MSVC 分支结束
 endfunction() # common_net_options 定义结束
 
-# ── 工具库：Utils（前置依赖库，消费 vcpkg 的 utils 包）──────────
-# Utils 是本工程的前置库，由 vcpkg 的 utils 端口提供，导入目标 Utils::Utils。
+# ── 工具库：Utils（前置依赖库，消费 vcpkg 的 jyoushitou-utils 包）──────────
+# Utils 是本工程的前置库，由 vcpkg 的 jyoushitou-utils 端口提供，导入目标 jyoushitou::Utils。
 # 该导入目标自带全部必要信息，本工程无需手工下发任何宏或包含目录：
 #   - INTERFACE_INCLUDE_DIRECTORIES ：Utils.h / Message.h / UtilsExport.h
 #   - INTERFACE_COMPILE_FEATURES    ：cxx_std_17
 #   - INTERFACE_LINK_LIBRARIES      ：Threads::Threads
 #   - 静态三元组（x64-windows-static）下另带 Utils_STATIC_DEFINE
 #
-# 默认三元组 x64-windows 下 Utils::Utils 是**动态库**（bin/Utils.dll），
+# 默认三元组 x64-windows 下 jyoushitou::Utils 是**动态库**（bin/Utils.dll），
 # Release / Debug 两份产物由导入目标按当前配置自动选择，因此既不会出现
 # 「VS 多配置生成器下 Debug 静默退回 Release」，也不必操心 RuntimeLibrary 与
 # _ITERATOR_DEBUG_LEVEL 是否一致（原 LNK2038 风险消失）。
 # 正因如此，动态库场景**不能定义 Utils_STATIC_DEFINE**：那会让 Utils_API 展开为空，
 # Utils::serviceID 这类导出数据退化成普通 extern（链接期 LNK2019）。
 #
-# 对外名字保持 Common::Utils 不变：它现在只是一个把 Utils::Utils 转发出去的
+# 对外名字保持 Common::Utils 不变：它现在只是一个把 jyoushitou::Utils 转发出去的
 # INTERFACE 目标，三个库的链接行与下游用法都无需改动。
 add_library(CommonUtils INTERFACE) # INTERFACE 库：只承载「接口」（包含目录 / 编译宏 / 链接依赖），本身不产出 .lib
-target_link_libraries(CommonUtils INTERFACE Utils::Utils) # 把 Utils::Utils 原样转发出去：包含目录、cxx_std_17、Threads::Threads、静态形态的 Utils_STATIC_DEFINE 全部随之传递
+target_link_libraries(CommonUtils INTERFACE jyoushitou::Utils) # 把 jyoushitou::Utils 原样转发出去：包含目录、cxx_std_17、Threads::Threads、静态形态的 Utils_STATIC_DEFINE 全部随之传递
 add_library(Common::Utils ALIAS CommonUtils) # 构建期别名，与安装后的导出名保持一致
 set_target_properties(CommonUtils PROPERTIES EXPORT_NAME Utils) # 导出名 Utils：配合 install(EXPORT) 的 NAMESPACE Common::，下游看到的就是 Common::Utils
 
@@ -308,6 +308,23 @@ if(COMMONNET_BUILD_HTTP_SERVER) # 开关打开时才定义本库（开关见文�
             "    vcpkg install boost-beast:x64-windows boost-json:x64-windows\n"
             "或临时跳过该库：cmake -B build -DCOMMONNET_BUILD_HTTP_SERVER=OFF")
     endif()
+
+    # beast / json 是**纯头文件库**：vcpkg 会把它们导出成 Boost::beast / Boost::json，
+    # 但系统包（apt 的 libboost-all-dev）里的 BoostConfig 只导出"编译过的组件"，
+    # 这两个名字不存在 → 下游 target_link_libraries 会报 "target not found"。
+    # 这里按需补两个 INTERFACE 目标，只下发包含目录，行为与 vcpkg 一致。
+    if(NOT DEFINED Boost_INCLUDE_DIRS)
+        set(Boost_INCLUDE_DIRS "/usr/include")
+    endif()
+    foreach(_boost_header_only IN ITEMS beast json)
+        if(NOT TARGET Boost::${_boost_header_only})
+            add_library(Boost::${_boost_header_only} INTERFACE IMPORTED)
+            target_include_directories(Boost::${_boost_header_only}
+                INTERFACE ${Boost_INCLUDE_DIRS})
+            message(STATUS "Boost::${_boost_header_only} 未由 BoostConfig 导出（头文件库），已按 ${Boost_INCLUDE_DIRS} 补齐")
+        endif()
+    endforeach()
+    unset(_boost_header_only)
 
     add_library(CommonNetHttpServer # HTTP 服务端库（默认静态库）
         HttpServer/source/NetHttpServer.cpp) # 实现文件：HTTP 会话（HttpSession）与 HTTP acceptor（HttpServer）
@@ -381,8 +398,8 @@ endif() # 出站 HTTP 客户端库开关结束
 #   这里每次构建都参与同步，配合 copy_if_different 只在内容真正变化时写盘，
 #   既不漏同步，也不会因时间戳刷新导致下游无谓重编。
 #
-# 注意：Utils.h / Message.h / UtilsExport.h 属于 vcpkg 的 utils 包，不在此复制，
-#       其包含目录仍由 Utils::Utils 导入目标提供。
+# 注意：Utils.h / Message.h / UtilsExport.h 属于 vcpkg 的 jyoushitou-utils 包，不在此复制，
+#       其包含目录仍由 jyoushitou::Utils 导入目标提供。
 set(COMMONNET_PUBLIC_HEADERS # 公开头文件清单：<源文件相对路径>|<安装用子目录>（用 | 分隔，避开 CMake 列表的 ; 语义）
     "connon/include/NetConnection.h|Common/Net/Core" # 核心库头文件
     "connon/include/NetMsgId.h|Common/Net/Core" # 保留消息 ID（0–999 保留区）的唯一定义处
@@ -439,7 +456,7 @@ include(CMakePackageConfigHelpers) # 引入 configure_package_config_file / writ
 
 # CommonUtils 是 INTERFACE 目标（本身没有产物），列在这里只是为了把它写进导出集，
 # 让下游仍能用 Common::Utils 这个名字；Utils 的库与头文件已由 vcpkg 管理，
-# 不再随本包安装——CommonNetConfig.cmake 会 find_dependency(Utils) 找回它们。
+# 不再随本包安装——CommonNetConfig.cmake 会 find_dependency(jyoushitou-utils) 找回它们。
 install(TARGETS CommonUtils CommonNetCore CommonNetServer CommonNetClient # 安装这四个目标，并登记进导出集 CommonNetTargets
     EXPORT CommonNetTargets # 导出集名：install(EXPORT) 据此生成 CommonNetTargets.cmake
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} # 运行期产物（Windows 下的 .dll）→ bin/
@@ -462,7 +479,7 @@ if(COMMONNET_BUILD_HTTP_CLIENT) # 出站 HTTP 客户端库：登记进同一个�
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}) # 静态库与导入库（.lib / .a）→ lib/
 endif() # 出站客户端库安装结束
 
-# 核心头文件：CommonNetCore 的接口会带上 Common::Utils（即 Utils::Utils），
+# 核心头文件：CommonNetCore 的接口会带上 Common::Utils（即 jyoushitou::Utils），
 # 其包含目录由 vcpkg 的导入目标提供，故 #include "Message.h" 依旧能找到
 install(FILES # 安装核心头文件
     connon/include/NetConnection.h # 供下游 #include "NetConnection.h"

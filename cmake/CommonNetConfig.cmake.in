@@ -15,7 +15,25 @@ find_dependency(Boost CONFIG COMPONENTS system)  # 递归查找 Boost：下游�
 # 若不在这里找回，下游 include(CommonNetTargets.cmake) 会因这些目标不存在而在
 # generate 阶段报错。开关值由 CMakeLists.txt 在配置期替换进来。
 if(@COMMONNET_HTTP_SERVER_ENABLED@)  # @VAR@ 由 configure_package_config_file 替换为 TRUE / FALSE
-    find_dependency(Boost CONFIG COMPONENTS beast json)  # HTTP 报文解析与 JSON 解析（纯头文件导入目标）
+    find_dependency(Boost CONFIG COMPONENTS beast json)
+
+    # 系统 Boost（apt）只导出"编译过的组件"，beast / json 是纯头文件库，
+    # 没有 Boost::beast / Boost::json 目标 → 下游 include 导出目标时会报
+    # "target was not found"。这里按需补 INTERFACE 目标，只下发包含目录。
+    if(NOT DEFINED Boost_INCLUDE_DIRS AND TARGET Boost::system)
+        get_target_property(Boost_INCLUDE_DIRS Boost::system INTERFACE_INCLUDE_DIRECTORIES)
+    endif()
+    if(NOT DEFINED Boost_INCLUDE_DIRS)
+        set(Boost_INCLUDE_DIRS "/usr/include")
+    endif()
+    foreach(_commonnet_boost_header_only IN ITEMS beast json)
+        if(NOT TARGET Boost::${_commonnet_boost_header_only})
+            add_library(Boost::${_commonnet_boost_header_only} INTERFACE IMPORTED)
+            target_include_directories(Boost::${_commonnet_boost_header_only}
+                INTERFACE ${Boost_INCLUDE_DIRS})
+        endif()
+    endforeach()
+    unset(_commonnet_boost_header_only)  # HTTP 报文解析与 JSON 解析（纯头文件导入目标）
 endif()  # HTTP 服务端库依赖结束
 
 # 出站 HTTP 客户端（Common::Net::HttpClient）链接 OpenSSL：https 的 TLS 由它提供。
@@ -24,9 +42,9 @@ if(@COMMONNET_HTTP_CLIENT_ENABLED@)
     find_dependency(OpenSSL)  # 找不到 OpenSSL 时，导出的 Common::Net::HttpClient 会因缺依赖而链接失败
 endif()  # 出站客户端依赖结束
 
-# Utils（本工程的前置依赖库）由 vcpkg 的 utils 端口提供，导入目标 Utils::Utils；
+# Utils（本工程的前置依赖库）由 vcpkg 的 jyoushitou-utils 端口提供，导入目标 jyoushitou::Utils；
 # Common::Utils / Common::Net::* 的接口上带着它，故必须一并找回
-find_dependency(Utils CONFIG)  # 递归查找 vcpkg 的 utils 包：缺了它，导出的 Common::Utils 会因 Utils::Utils 未定义而导致下游 configure 失败
+find_dependency(jyoushitou-utils CONFIG)  # 递归查找 vcpkg 的 jyoushitou-utils 包：缺了它，导出的 Common::Utils 会因 jyoushitou::Utils 未定义而导致下游 configure 失败
 
 include("${CMAKE_CURRENT_LIST_DIR}/CommonNetTargets.cmake")  # 载入导出目标（Common::Utils / Common::Net::Core / Server / Client，构建了 HTTP 服务端库时还有 HttpServer）；必须放在上面所有 find_dependency 之后
 

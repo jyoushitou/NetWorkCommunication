@@ -21,7 +21,7 @@
 #include <limits>
 
 /// @brief      服务ID的存放位置说明
-/// @details    serviceID 由 vcpkg 的 utils 包（Utils.dll）定义并导出：
+/// @details    serviceID 由 vcpkg 的 jyoushitou-utils 包（Utils.dll）定义并导出：
 ///             Utils.h 里声明为 `extern Utils_API std::atomic<ServiceID> serviceID;`，
 ///             使用方只要在运行时赋值即可 —— 见 main() 里的 Utils::serviceID = RPCGateway。
 /// @warning    dllimport 的导出符号禁止在消费侧再给定义：写了会直接编译报错（C2491），
@@ -120,8 +120,15 @@ int main()
     // 初始化控制台、日志目录、退出事件与信号处理（含 Ctrl+C / 关窗 / 系统关机）
     Utils::init();
 
-    // 设置当前服务ID（决定日志中的服务名）
-    Utils::serviceID = RPCGateway;
+    // 服务编号优先取 service.txt（init() 已自动加载）；读不到才回退到内置值
+    const auto serviceCfg = Utils::currentServiceConfig();
+    if (!serviceCfg.fromFile)
+    {
+        Utils::serviceID = RPCGateway;
+        Utils::Out::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error +
+                            "），回退为 RPCGateway");
+    }
+    Utils::Out::outMsg("服务编号：" + Utils::serviceName());
 
     // 注册优雅退出回调：收到退出信号时停止所有连接
     // 必须在创建连接前注册，且回调内遍历数组，故对后加入的连接同样生效

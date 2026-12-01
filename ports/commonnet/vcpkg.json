@@ -6,7 +6,7 @@
   "documentation": "https://github.com/jyoushitou/NetWorkCommunication#readme",
   "license": "MIT",
   "dependencies": [
-    "utils",
+    "jyoushitou-utils",
     "openssl",
     {
       "name": "vcpkg-cmake",
