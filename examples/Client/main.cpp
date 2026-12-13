@@ -124,8 +124,7 @@ int main()
     if (!serviceCfg.fromFile)
     {
         Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;
-        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error +
-                            "），回退为 RPCGateway");
+        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error + "），回退为 RPCGateway");
     }
     Utils::Out::Release::outMsg("服务编号：" + Utils::ServiceID::serviceName());
 
