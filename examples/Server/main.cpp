@@ -7,7 +7,6 @@
 // examples/Server/main.cpp
 #include "NetServer.h"
 #include "Utils.h"
-#include "Message.h"
 
 #include <boost/asio.hpp>
 
@@ -18,7 +17,7 @@
 /// @brief      服务ID的存放位置说明
 /// @details    serviceID 由 vcpkg 的 jyoushitou-utils 包（Utils.dll）定义并导出：
 ///             Utils.h 里声明为 `extern Utils_API std::atomic<ServiceID> serviceID;`，
-///             使用方只要在运行时赋值即可 —— 见 main() 里的 Utils::serviceID = RPCGateway。
+///             使用方只要在运行时赋值即可 —— 见 main() 里的 Utils::ServiceID::serviceID = RPCGateway。
 /// @warning    dllimport 的导出符号禁止在消费侧再给定义：写了会直接编译报错（C2491），
 ///             即便绕过也会与 Utils.dll 内的定义冲突（LNK2005）。
 ///             只有回到「源码内置 / 静态库」形态时才需要在程序里补这份定义。
@@ -34,16 +33,16 @@ int main()
 
     // service.txt 两种写法：name = RPCGateway（内置服务名）或 id = 2（编号）。
     // 读不到才回退到内置值——换部署环境只改文本文件，不用重新编译。
-    const auto serviceCfg = Utils::currentServiceConfig();
+    const auto serviceCfg = Utils::ServiceID::currentServiceConfig();
     if (!serviceCfg.fromFile)
     {
-        Utils::serviceID = RPCGateway;
-        Utils::Out::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error +
+        Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;
+        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error +
                             "），回退为 RPCGateway");
     }
-    Utils::Out::outMsg("服务编号：" + Utils::serviceName());
+    Utils::Out::Release::outMsg("服务编号：" + Utils::ServiceID::serviceName());
 
-    Utils::Out::outMsg("正在启动通讯服务...");
+    Utils::Out::Release::outMsg("正在启动通讯服务...");
 
     // 创建 io_context
     boost::asio::io_context io;
@@ -56,7 +55,7 @@ int main()
         [](const std::shared_ptr<Net::Server::Session>& session, const unsigned long long& msg_id,
            const std::string& msg)
         {
-            Utils::Out::outMsg("收到客户端消息: " + msg);
+            Utils::Out::Release::outMsg("收到客户端消息: " + msg);
 
             // TODO: 在这里编写你的业务处理逻辑
 
@@ -87,12 +86,12 @@ int main()
     }
     catch (const std::exception& e)
     {
-        Utils::Out::outErr(std::string("服务器启动失败（端口 ") + std::to_string(ListenPort) +
+        Utils::Out::Release::outErr(std::string("服务器启动失败（端口 ") + std::to_string(ListenPort) +
                            " 可能已被占用）：" + e.what());
         return -1;
     }
 
-    Utils::Out::outMsg("服务器启动，监听端口 " + std::to_string(ListenPort) + " ...等待连接中");
+    Utils::Out::Release::outMsg("服务器启动，监听端口 " + std::to_string(ListenPort) + " ...等待连接中");
 
     // io_context 在独立线程中运行
     std::thread io_thread(
@@ -104,18 +103,18 @@ int main()
             }
             catch (const std::exception& e)
             {
-                Utils::Out::outMsg("网络线程出现错误" + std::string(e.what()));
+                Utils::Out::Release::outMsg("网络线程出现错误" + std::string(e.what()));
             }
             catch (...)
             {
-                Utils::Out::outMsg("出现未知错误");
+                Utils::Out::Release::outMsg("出现未知错误");
             }
         });
 
     // 主线程阻塞等待退出信号
     Utils::Exit::waitExit();
 
-    Utils::Out::outMsg("服务器正在退出...");
+    Utils::Out::Release::outMsg("服务器正在退出...");
 
     // 停止服务器（幂等，可安全重复调用）
     server->stop();
@@ -126,7 +125,7 @@ int main()
     // 关键：让 Server 先于 io_context 析构（io 是 main 的局部变量，销毁顺序在其后）
     server.reset();
 
-    Utils::Out::outMsg("服务器退出");
+    Utils::Out::Release::outMsg("服务器退出");
 
     return 0;
 }

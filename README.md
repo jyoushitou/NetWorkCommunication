@@ -45,7 +45,7 @@
 - **OpenSSL**（仅出站 HTTP 客户端 `CommonNetHttpClient` 需要，用于 https 的 TLS）
   - 安装：`vcpkg install openssl`
   - 不做出站请求时可以用 `-DCOMMONNET_BUILD_HTTP_CLIENT=OFF` 整个关掉，省去该依赖
-- **Utils**：本工程的前置依赖库（日志 `Utils::Out` / 时间 `Utils::Time` / 退出 `Utils::Exit`），由本机 vcpkg 的 **`jyoushitou-utils` 端口**提供（1.1.0；目标名 `jyoushitou::Utils`）
+- **Utils**：本工程的前置依赖库（日志 `Utils::Out` / 时间 `Utils::Time` / 退出 `Utils::Exit`），由本机 vcpkg 的 **`jyoushitou-utils` 端口**提供（3.0.1；目标名 `jyoushitou::Utils`，模块拆成 Out / File / ServiceID / Time 等）
   - 安装：`vcpkg install jyoushitou-utils`
   - CMake 侧通过 `find_package(jyoushitou-utils CONFIG REQUIRED)` 引入导入目标 `jyoushitou::Utils`
   - `Utils.h`、`Message.h`、`UtilsExport.h` 均随该包提供（**不在本仓库中**）
@@ -311,7 +311,7 @@ auto handler = std::make_shared<Net::Server::HandleFunction>(
     [](const std::shared_ptr<Net::Server::Session>& session, const unsigned long long& msg_id,
            const std::string& msg)
         {
-            Utils::Out::outMsg("收到客户端消息: " + msg);
+            Utils::Out::Release::outMsg("收到客户端消息: " + msg);
             // TODO: 在这里编写你的业务处理逻辑
             // 用收到的同一 msg_id 回复，便于客户端追踪链路（库不会自动回包）
             session->reply(msg_id, "服务器已经收到消息");
@@ -522,7 +522,7 @@ if (ec)
 }
 else
 {
-    Utils::Out::outMsg("status=" + std::to_string(res.status) + " body=" + res.body);
+    Utils::Out::Release::outMsg("status=" + std::to_string(res.status) + " body=" + res.body);
 }
 ```
 
@@ -542,12 +542,12 @@ else
 
 ### 1. 服务 ID（来自 vcpkg 的 jyoushitou-utils 包）
 
-服务 ID 类型为 `ServiceID`，全局变量 `Utils::serviceID` 由 `Utils.dll` 导出（`extern Utils_API std::atomic<ServiceID> serviceID;`）。
+服务 ID 类型为 `Utils::ServiceID::Id`，全局变量 `Utils::ServiceID::serviceID` 由 `Utils.dll` 导出（消费侧只赋值、不要再定义）。
 使用方只需在运行时赋值，决定日志中的服务名：
 
 ```cpp
 // examples/Server/main.cpp
-Utils::serviceID = RPCGateway;   // 直接赋值，禁止在消费侧再次定义该符号（否则 C2491 / LNK2005）
+Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;   // 直接赋值，禁止在消费侧再次定义该符号（否则 C2491 / LNK2005）
 ```
 
 > `RPCGateway` 等枚举值定义在 vcpkg `jyoushitou-utils` 包提供的 `Message.h` 中，不在本仓库内。
@@ -561,7 +561,7 @@ auto handler = std::make_shared<Net::Server::HandleFunction>(
     [](const std::shared_ptr<Net::Server::Session>& session, const unsigned long long& msg_id,
        const std::string& msg)
     {
-        Utils::Out::outMsg("收到客户端消息: " + msg);
+        Utils::Out::Release::outMsg("收到客户端消息: " + msg);
 
         // ===== 自定义业务逻辑开始 =====
         // 可基于 msg_id / msg 内容做路由、解析 JSON、查询数据库……
@@ -667,7 +667,7 @@ constexpr auto name     = Net::MsgId::NameOf(1);            // "ServerTimeout"
 
 - **Utils 前置库改为消费 vcpkg 的 jyoushitou-utils 包**：原先工程把 Utils 工程编出的预编译静态库（`lib/Utils.lib` + `lib/Utilsd.lib`）用 IMPORTED 目标手工接入，并自己下发 `Utils_STATIC_DEFINE`、自己安装库与头文件——产物来源与 `/MD`、`/MDd` 的匹配全靠人工维护，Debug 配置一旦缺少对应产物就会静默退回 Release 版并报 `LNK2038`。现改为 `find_package(jyoushitou-utils CONFIG REQUIRED)` + `jyoushitou::Utils`：包含目录、C++17 要求、`Threads::Threads`、以及静态形态下的 `Utils_STATIC_DEFINE` 都由导入目标自动下发，Release/Debug 两份产物（`Utils.dll`/`debug/bin/Utils.dll`）按配置自动选择。`CommonUtils`保留为`jyoushitou::Utils`的转发目标，三个库与下游用法不变（**后续命名重构已取消这一层**，改为直接链接 `jyoushitou::Utils`）；安装包不再携带 Utils 的库与头文件，改由`jyoushitou-commonnet-config.cmake`中新增的`find_dependency(jyoushitou-utils CONFIG)` 找回。`Message.h`/`Utils.h`也随该包提供，不再位于`connon/`。
 
-- **`Utils::serviceID` 重复定义**（`examples/Server|Client/main.cpp`）：旧版 Utils 头文件里 `serviceID` 只有 `extern` 声明、库里没有定义，示例程序只能自己补一份 `std::atomic<ServiceID> Utils::serviceID{ServiceID::Test};`。vcpkg 的 jyoushitou-utils 包已由 `Utils.dll` 导出该符号（`extern Utils_API std::atomic<ServiceID> serviceID;`，消费侧展开为 `dllimport`），再给出定义会直接编译报错 `C2491`（绕过去也会 `LNK2005`），故两处自定义定义均已删除，改为运行时赋值 `Utils::serviceID = RPCGateway;`。
+- **`Utils::serviceID` 重复定义**（`examples/Server|Client/main.cpp`）：旧版 Utils 头文件里 `serviceID` 只有 `extern` 声明、库里没有定义，示例程序只能自己补一份 `std::atomic<ServiceID> Utils::serviceID{ServiceID::Test};`。vcpkg 的 jyoushitou-utils 包已由 `Utils.dll` 导出该符号（`extern Utils_API std::atomic<ServiceID> serviceID;`，消费侧展开为 `dllimport`），再给出定义会直接编译报错 `C2491`（绕过去也会 `LNK2005`），故两处自定义定义均已删除，改为运行时赋值 `Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;`。
 
 - **构造函数委托参数顺序错误**（`MsgNode`）:委托构造时参数位置写反，导致 `max_len` 被传入 `-1ULL` 截断为 `-1`，触发 `max_len 必须大于 0` 错误、缓冲区未分配。已修正为 `MsgNode(int max_len) : MsgNode(-1ULL, max_len)`。
 

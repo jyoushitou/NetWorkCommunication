@@ -55,7 +55,7 @@ namespace Net
             // 消息内容由调用方决定（默认 "Check connection"）：协议只约定 ID，不校验文本
             toSend(Net::CheckConnectionReturnMsgId, testMsg);
 
-            Utils::Out::outMsg(testMsg); // 同步打印，便于与服务端日志对齐
+            Utils::Out::Release::outMsg(testMsg); // 同步打印，便于与服务端日志对齐
 
             // 启动基类的异步读取流程（回复由消息回调处理）
             Connection::start();
@@ -115,7 +115,7 @@ namespace Net
                                        // 解析失败处理
                                        if (ec)
                                        {
-                                           Utils::Out::outErr("解析地址失败: " + ec.what());
+                                           Utils::Out::Release::outErr("解析地址失败: " + ec.what());
                                            // 该路径只负责通知业务侧并关闭连接（主线程的等待由 Utils::Exit 统一唤醒）
 
                                            // 通知业务侧关闭
@@ -139,7 +139,7 @@ namespace Net
                                                                       /// @note
                                                                       if (ec)
                                                                       {
-                                                                          Utils::Out::outErr("连接失败: " + ec.what());
+                                                                          Utils::Out::Release::outErr("连接失败: " + ec.what());
 
                                                                           // 通知业务侧关闭
                                                                           talkErrorToWork(ec);
@@ -153,7 +153,7 @@ namespace Net
                                                                       /// @brief      连接成功后启动
                                                                       /// @details    打印日志并启动连接的异步读取流程
                                                                       /// @note
-                                                                      Utils::Out::outMsg(this->HP.host + "连接成功");
+                                                                      Utils::Out::Release::outMsg(this->HP.host + "连接成功");
 
                                                                       // 开启 TCP_NODELAY（禁用 Nagle，小包立即发送）
                                                                       offNoDelay();
