@@ -116,7 +116,7 @@ if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND NOT CMAKE_GENERATOR_PLATFORM) # 
 endif() # 平台默认值设置结束
 
 project(NetWorkCommunication # 声明工程：确定 PROJECT_NAME / PROJECT_VERSION，并触发编译器探测
-    VERSION 1.1.0 # 版本号：会写进 jyoushitou-commonnet-config-version.cmake，供下游 find_package(jyoushitou-commonnet 1.1) 做兼容判断
+    VERSION 1.2.0 # 版本号：会写进 jyoushitou-commonnet-config-version.cmake，供下游 find_package(jyoushitou-commonnet 1.2) 做兼容判断
     DESCRIPTION "Boost.Asio based C++ network communication library" # 工程描述，仅作文档用途
     LANGUAGES CXX) # 只启用 C++：纯 C++ 工程，不必让 CMake 额外探测 C 编译器
 
@@ -245,7 +245,8 @@ endfunction() # common_net_options 定义结束
 
 # ── 核心库：协议 / 连接 ─────────────────────────────────
 add_library(CommonNetCore # 核心库：协议与连接（默认静态库，随 -DBUILD_SHARED_LIBS=ON 可变为动态库）
-    connon/source/NetConnection.cpp) # 唯一实现文件：异步收发、字节序转换、消息解析、发送队列
+    connon/source/NetConnection.cpp # 连接核心：异步收发、消息解析、发送队列
+    connon/source/MsgNode.cpp) # 消息节点家族：MsgNode / RecvNode / SendNode
 common_net_options(CommonNetCore) # 套用公共属性（C++17 / Windows 宏 / MSVC /MP /FS /utf-8）
 target_include_directories(CommonNetCore PUBLIC # PUBLIC：自己编译要用，使用者也要（NetConnection.h 是公开头文件）
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/connon/include> # 构建期：直接用源码树里的 connon/include，改头文件即时生效
@@ -257,7 +258,8 @@ set_target_properties(CommonNetCore PROPERTIES EXPORT_NAME Net::Core) # 导出�
 
 # ── 服务端库 ────────────────────────────────────────────
 add_library(CommonNetServer # 服务端库（默认静态库）
-    Server/source/NetServer.cpp) # 实现文件：accept、会话管理、会话超时巡检与回收
+    Server/source/NetServer.cpp # 服务端：accept、会话管理、超时巡检与回收
+    Server/source/NetSession.cpp) # 会话：收包业务、回包、关闭与超时判定
 common_net_options(CommonNetServer) # 套用公共属性
 target_include_directories(CommonNetServer PUBLIC # PUBLIC：NetServer.h 是公开头文件
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Server/include> # 构建期包含目录
@@ -323,7 +325,8 @@ if(COMMONNET_BUILD_HTTP_SERVER) # 开关打开时才定义本库（开关见文�
     unset(_boost_header_only)
 
     add_library(CommonNetHttpServer # HTTP 服务端库（默认静态库）
-        HttpServer/source/NetHttpServer.cpp) # 实现文件：HTTP 会话（HttpSession）与 HTTP acceptor（HttpServer）
+        HttpServer/source/HttpSession.cpp # HTTP 会话：读请求、业务回调、回包与关闭
+    HttpServer/source/HttpServer.cpp) # HTTP 服务端：acceptor、会话管理与超时巡检
     common_net_options(CommonNetHttpServer) # 套用公共属性（C++17 / Windows 宏 / MSVC /MP /FS /utf-8）
     target_include_directories(CommonNetHttpServer PUBLIC # PUBLIC：NetHttpServer.h 是公开头文件
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/HttpServer/include> # 构建期：源码树里的 HttpServer/include
@@ -397,14 +400,20 @@ endif() # 出站 HTTP 客户端库开关结束
 # 注意：Utils.h / Message.h / UtilsExport.h 属于 vcpkg 的 jyoushitou-utils 包，不在此复制，
 #       其包含目录仍由 jyoushitou::Utils 导入目标提供。
 set(COMMONNET_PUBLIC_HEADERS # 公开头文件清单：<源文件相对路径>|<安装用子目录>（用 | 分隔，避开 CMake 列表的 ; 语义）
-    "connon/include/NetConnection.h|jyoushitou/commonnet/core" # 核心库头文件
+    "connon/include/NetProtocol.h|jyoushitou/commonnet/core" # 协议常量：头部长度 / 单条消息上限 / 无效 ID
+    "connon/include/MsgNode.h|jyoushitou/commonnet/core" # 消息节点家族（MsgNode / RecvNode / SendNode）
+    "connon/include/NetConnection.h|jyoushitou/commonnet/core" # 连接核心（Connection）
     "connon/include/NetMsgId.h|jyoushitou/commonnet/core" # 保留消息 ID（0–999 保留区）的唯一定义处
-    "Server/include/NetServer.h|jyoushitou/commonnet/server" # 服务端库头文件
+    "Server/include/NetSession.h|jyoushitou/commonnet/server" # 会话（Session）
+    "Server/include/NetServer.h|jyoushitou/commonnet/server" # 服务端（Server）
     "Client/include/NetClient.h|jyoushitou/commonnet/client") # 客户端库头文件
 
 if(COMMONNET_BUILD_HTTP_SERVER) # HTTP 服务端库开启时，它的公开头文件同样要参与同步
     list(APPEND COMMONNET_PUBLIC_HEADERS
-        "HttpServer/include/NetHttpServer.h|jyoushitou/commonnet/httpserver") # HTTP 服务端库头文件
+        "HttpServer/include/HttpTypes.h|jyoushitou/commonnet/httpserver" # 公共类型：ResponseHeaders / Url / 业务回调
+    "HttpServer/include/HttpSession.h|jyoushitou/commonnet/httpserver" # HTTP 会话（HttpSession）
+    "HttpServer/include/HttpServer.h|jyoushitou/commonnet/httpserver" # HTTP 服务端（HttpServer）
+    "HttpServer/include/NetHttpServer.h|jyoushitou/commonnet/httpserver") # 聚合头：一次引入上面三个
 endif() # 清单追加结束
 
 if(COMMONNET_BUILD_HTTP_CLIENT) # 出站 HTTP 客户端库同样参与同步
@@ -477,12 +486,15 @@ endif() # 出站客户端库安装结束
 # 核心头文件：CommonNetCore 的接口会带上 jyoushitou::Utils（即 jyoushitou::Utils），
 # 其包含目录由 vcpkg 的导入目标提供，故 #include "Message.h" 依旧能找到
 install(FILES # 安装核心头文件
-    connon/include/NetConnection.h # 供下游 #include "NetConnection.h"
+    connon/include/NetProtocol.h # 协议常量：头部长度 / 单条消息上限 / 无效 ID
+    connon/include/MsgNode.h # 消息节点家族：MsgNode / RecvNode / SendNode
+    connon/include/NetConnection.h # 供下游 #include "NetConnection.h"（连接核心）
     connon/include/NetMsgId.h # 保留消息 ID 的唯一定义处（0–999 保留区）
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/core) # 落到 include/jyoushitou/commonnet/core，与上面的 INSTALL_INTERFACE 一致
 
 install(FILES # 安装服务端头文件
-    Server/include/NetServer.h # 供下游 #include "NetServer.h"
+    Server/include/NetSession.h # 会话（Session）
+    Server/include/NetServer.h # 供下游 #include "NetServer.h"（服务端）
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/server) # 落到 include/jyoushitou/commonnet/server
 
 install(FILES # 安装客户端头文件
@@ -491,7 +503,10 @@ install(FILES # 安装客户端头文件
 
 if(COMMONNET_BUILD_HTTP_SERVER) # HTTP 服务端库头文件
     install(FILES # 安装 HTTP 服务端头文件
-        HttpServer/include/NetHttpServer.h # 供下游 #include "NetHttpServer.h"
+        HttpServer/include/HttpTypes.h # 公共类型：ResponseHeaders / Url / 业务回调
+        HttpServer/include/HttpSession.h # HTTP 会话（HttpSession）
+        HttpServer/include/HttpServer.h # HTTP 服务端（HttpServer）
+        HttpServer/include/NetHttpServer.h # 供下游 #include "NetHttpServer.h"（聚合头）
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/httpserver) # 落到 include/jyoushitou/commonnet/httpserver
 endif() # HTTP 服务端库头文件安装结束
 
