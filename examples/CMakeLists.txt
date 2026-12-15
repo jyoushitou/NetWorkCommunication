@@ -8,7 +8,7 @@ target_link_libraries(Server PRIVATE CommonNetServer) # PRIVATE：只有示例�
 common_net_options(Server) # 套用根 CMakeLists.txt 里的公共属性
 
 add_executable(Client ${CMAKE_CURRENT_SOURCE_DIR}/Client/main.cpp) # 生成客户端示例可执行文件 Client（MSVC 下即 Client.exe）
-target_link_libraries(Client PRIVATE CommonNetClient) # PRIVATE：只链接客户端库（它已 PUBLIC 依赖 CommonNetCore → CommonUtils → Utils::Utils）
+target_link_libraries(Client PRIVATE CommonNetClient) # PRIVATE：只链接客户端库（它已 PUBLIC 依赖 CommonNetCore → CommonUtils → jyoushitou::Utils）
 common_net_options(Client) # 同样套用公共属性，保证示例之间编译选项完全一致
 
 # HTTP 示例依赖 CommonNetHttpServer 目标，只有开关打开时才存在（见根 CMakeLists.txt 的 COMMONNET_BUILD_HTTP_SERVER）
