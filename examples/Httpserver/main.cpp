@@ -21,7 +21,7 @@ constexpr unsigned short HttpPort = 27080;
 /// @brief 服务 ID 的存放位置说明
 /// @details serviceID 由 vcpkg 的 jyoushitou-utils 包（Utils.dll）定义并导出，使用方只需在运行时赋值，
 ///          不要在消费侧再给定义（会与 Utils.dll 冲突）。
-/// @note 见 main() 里的 Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;
+/// @note 见 main() 里的 Utils::ServiceID::serviceID = Utils::ServiceID::Test;
 
 int main()
 {
@@ -32,9 +32,8 @@ int main()
     const auto serviceCfg = Utils::ServiceID::currentServiceConfig();
     if (!serviceCfg.fromFile)
     {
-        Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;
-        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error +
-                            "），回退为 RPCGateway");
+        Utils::ServiceID::serviceID = Utils::ServiceID::Test;
+        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error + "），回退为 Test");
     }
     Utils::Out::Release::outMsg("服务编号：" + Utils::ServiceID::serviceName());
 
@@ -59,13 +58,14 @@ int main()
             {
                 // 模拟慢业务：不在 IO 线程里阻塞，丢给工作线程后再回包
                 auto seq = url.seq;
-                std::thread([session, seq]()
-                            {
-                                std::this_thread::sleep_for(std::chrono::milliseconds(500));
-                                // 异步回包接口线程安全；会话已关闭时会被内部丢弃
-                                session->httpAsyncReplay(seq, "{\"code\":0,\"msg\":\"slow ok\"}",
-                                                         boost::beast::http::status::ok);
-                            })
+                std::thread(
+                    [session, seq]()
+                    {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                        // 异步回包接口线程安全；会话已关闭时会被内部丢弃
+                        session->httpAsyncReplay(seq, "{\"code\":0,\"msg\":\"slow ok\"}",
+                                                 boost::beast::http::status::ok);
+                    })
                     .detach();
                 return;
             }
@@ -84,7 +84,7 @@ int main()
     catch (const std::exception& e)
     {
         Utils::Out::Release::outErr(std::string("HTTP 服务器创建失败（端口 ") + std::to_string(HttpPort) +
-                           " 可能已被占用）：" + e.what());
+                                    " 可能已被占用）：" + e.what());
         return -1;
     }
 

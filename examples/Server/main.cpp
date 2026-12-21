@@ -17,7 +17,7 @@
 /// @brief      服务ID的存放位置说明
 /// @details    serviceID 由 vcpkg 的 jyoushitou-utils 包（Utils.dll）定义并导出：
 ///             Utils.h 里声明为 `extern Utils_API std::atomic<ServiceID> serviceID;`，
-///             使用方只要在运行时赋值即可 —— 见 main() 里的 Utils::ServiceID::serviceID = RPCGateway。
+///             使用方只要在运行时赋值即可 —— 见 main() 里的 Utils::ServiceID::serviceID = Test。
 /// @warning    dllimport 的导出符号禁止在消费侧再给定义：写了会直接编译报错（C2491），
 ///             即便绕过也会与 Utils.dll 内的定义冲突（LNK2005）。
 ///             只有回到「源码内置 / 静态库」形态时才需要在程序里补这份定义。
@@ -31,14 +31,13 @@ int main()
     // 注意：init() 内部会按「当前目录 → 可执行文件目录」自动加载 service.txt
     Utils::init();
 
-    // service.txt 两种写法：name = RPCGateway（内置服务名）或 id = 2（编号）。
+    // service.txt 两种写法：name = Test（内置服务名）或 id = 2（编号）。
     // 读不到才回退到内置值——换部署环境只改文本文件，不用重新编译。
     const auto serviceCfg = Utils::ServiceID::currentServiceConfig();
     if (!serviceCfg.fromFile)
     {
-        Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;
-        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error +
-                            "），回退为 RPCGateway");
+        Utils::ServiceID::serviceID = Utils::ServiceID::Test;
+        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error + "），回退为 Test");
     }
     Utils::Out::Release::outMsg("服务编号：" + Utils::ServiceID::serviceName());
 
@@ -87,7 +86,7 @@ int main()
     catch (const std::exception& e)
     {
         Utils::Out::Release::outErr(std::string("服务器启动失败（端口 ") + std::to_string(ListenPort) +
-                           " 可能已被占用）：" + e.what());
+                                    " 可能已被占用）：" + e.what());
         return -1;
     }
 

@@ -45,7 +45,7 @@
 - **OpenSSL**（仅出站 HTTP 客户端 `CommonNetHttpClient` 需要，用于 https 的 TLS）
   - 安装：`vcpkg install openssl`
   - 不做出站请求时可以用 `-DCOMMONNET_BUILD_HTTP_CLIENT=OFF` 整个关掉，省去该依赖
-- **Utils**：本工程的前置依赖库（日志 `Utils::Out` / 时间 `Utils::Time` / 退出 `Utils::Exit`），由本机 vcpkg 的 **`jyoushitou-utils` 端口**提供（3.0.1；目标名 `jyoushitou::Utils`，模块拆成 Out / File / ServiceID / Time 等）
+- **Utils**：本工程的前置依赖库（日志 `Utils::Out` / 时间 `Utils::Time` / 退出 `Utils::Exit`），由本机 vcpkg 的 **`jyoushitou-utils` 端口**提供（3.0.2；目标名 `jyoushitou::Utils`，模块拆成 Out / File / ServiceID / Time 等）
   - 安装：`vcpkg install jyoushitou-utils`
   - CMake 侧通过 `find_package(jyoushitou-utils CONFIG REQUIRED)` 引入导入目标 `jyoushitou::Utils`
   - `Utils.h`、`Message.h`、`UtilsExport.h` 均随该包提供（**不在本仓库中**）
