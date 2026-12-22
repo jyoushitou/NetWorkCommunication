@@ -56,6 +56,20 @@ namespace Net
                    std::shared_ptr<HandleFunction> HF = nullptr, long long timeOut = 60, long long checkTime = 60,
                    int maxSendBufLen = 1024 * 1024 * 10, long long sessionTimeOut = 60, int maxConnections = 1024);
 
+            /// @brief      构造函数（持有 io_context 所有权）
+            /// @details    参数与上面的构造函数相同，只是 io_context 用 shared_ptr 传入并由本服务器持有：
+            ///              调用方只需要保留 Server 对象，io 不会先于服务器析构（CreateServer 用的就是它）
+            /// @param[in] io 共享的 io_context；不能为空（否则抛 std::invalid_argument）
+            /// @note       其余参数含义同上
+            Server(std::shared_ptr<boost::asio::io_context> io, boost::asio::ip::tcp::endpoint ep,
+                   std::shared_ptr<HandleFunction> HF = nullptr, long long timeOut = 60, long long checkTime = 60,
+                   int maxSendBufLen = 1024 * 1024 * 10, long long sessionTimeOut = 60, int maxConnections = 1024);
+
+            /// @brief      取得服务器使用的 io_context
+            /// @return     与服务器共享所有权的 io_context（非拥有构造时是别名）
+            /// @note       启动 IO 线程可用 IORunner(server->io())
+            std::shared_ptr<boost::asio::io_context> io() const noexcept;
+
             /// @brief      析构函数
             /// @details    先 stop() 停服并关闭所有会话，再 join 监控线程
             /// @note       派生类析构会自动调用基类析构；join 后可避免 std::thread 析构时 std::terminate
@@ -75,9 +89,10 @@ namespace Net
 
         protected:
             /// @brief      所属的 io_context
-            /// @details    保存服务器使用的 io_context 引用
-            /// @warning    生命周期须长于本服务器
-            boost::asio::io_context& ioc;
+            /// @details    以 shared_ptr 持有：用「shared_ptr 构造」时拥有它；
+            ///              用「io_context& 构造」时是非拥有别名（必须保证调用方让 io 活得更久）
+            /// @warning    非拥有构造时，io 的生命周期须长于本服务器
+            std::shared_ptr<boost::asio::io_context> ioc;
 
             /// @brief      自身弱引用
             /// @details    供监控线程与 stop() 安全地判断 Server 是否仍存活，并保活投递到 IO 线程的任务

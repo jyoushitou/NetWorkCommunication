@@ -22,7 +22,7 @@
 /// @brief      服务ID的存放位置说明
 /// @details    serviceID 由 vcpkg 的 jyoushitou-utils 包（Utils.dll）定义并导出：
 ///             Utils.h 里声明为 `extern Utils_API std::atomic<ServiceID> serviceID;`，
-///             使用方只要在运行时赋值即可 —— 见 main() 里的 Utils::ServiceID::serviceID = RPCGateway。
+///             使用方只要在运行时赋值即可 —— 见 main() 里的 Utils::ServiceID::serviceID = Test。
 /// @warning    dllimport 的导出符号禁止在消费侧再给定义：写了会直接编译报错（C2491），
 ///             即便绕过也会与 Utils.dll 内的定义冲突（LNK2005）。
 ///             只有回到「源码内置 / 静态库」形态时才需要在程序里补这份定义。
@@ -123,8 +123,8 @@ int main()
     const auto serviceCfg = Utils::ServiceID::currentServiceConfig();
     if (!serviceCfg.fromFile)
     {
-        Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;
-        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error + "），回退为 RPCGateway");
+        Utils::ServiceID::serviceID = Utils::ServiceID::Test;
+        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error + "），回退为 Test");
     }
     Utils::Out::Release::outMsg("服务编号：" + Utils::ServiceID::serviceName());
 

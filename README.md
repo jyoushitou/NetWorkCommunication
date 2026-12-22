@@ -45,7 +45,7 @@
 - **OpenSSL**（仅出站 HTTP 客户端 `CommonNetHttpClient` 需要，用于 https 的 TLS）
   - 安装：`vcpkg install openssl`
   - 不做出站请求时可以用 `-DCOMMONNET_BUILD_HTTP_CLIENT=OFF` 整个关掉，省去该依赖
-- **Utils**：本工程的前置依赖库（日志 `Utils::Out` / 时间 `Utils::Time` / 退出 `Utils::Exit`），由本机 vcpkg 的 **`jyoushitou-utils` 端口**提供（3.0.1；目标名 `jyoushitou::Utils`，模块拆成 Out / File / ServiceID / Time 等）
+- **Utils**：本工程的前置依赖库（日志 `Utils::Out` / 时间 `Utils::Time` / 退出 `Utils::Exit`），由本机 vcpkg 的 **`jyoushitou-utils` 端口**提供（3.0.2；目标名 `jyoushitou::Utils`，模块拆成 Out / File / ServiceID / Time 等）
   - 安装：`vcpkg install jyoushitou-utils`
   - CMake 侧通过 `find_package(jyoushitou-utils CONFIG REQUIRED)` 引入导入目标 `jyoushitou::Utils`
   - `Utils.h`、`Message.h`、`UtilsExport.h` 均随该包提供（**不在本仓库中**）
@@ -60,14 +60,27 @@
 NetWorkCommunication/
 ├── connon/                      # 公共网络库核心代码（提交）
 │   ├── include/
-│   │   └── NetConnection.h      # 连接基类、MsgNode/RecvNode/SendNode、协议常量声明
+│   │   ├── NetProtocol.h        # 协议常量（头部长度 / 单条消息上限 / 无效 ID）
+│   │   ├── MsgNode.h            # MsgNode / RecvNode / SendNode 声明
+│   │   ├── NetConnection.h      # 连接基类 Connection 声明
+│   │   └── NetMsgId.h           # 保留消息 ID（0 退出 / 1–999 特殊 / 1000 起业务）
 │   └── source/
+│       ├── MsgNode.cpp          # 消息节点家族实现
 │       └── NetConnection.cpp    # 异步收发、字节序转换、消息解析、发送队列实现
 ├── Server/                      # 服务端库源码（提交）
 │   ├── include/
-│   │   └── NetServer.h          # Session / Server 声明
+│   │   ├── NetSession.h         # Session 声明（含 HandleFunction）
+│   │   └── NetServer.h          # Server 声明
 │   └── source/
+│       ├── NetSession.cpp       # 会话：业务回调、回包、关闭
 │       └── NetServer.cpp        # accept、会话管理、监控线程、超时清理
+├── ServerConn/                  # Server 公共函数（提交；Server 与 HttpServer 共用）
+│   ├── include/
+│   │   ├── NetServerIO.h        # CreateIO() / IORunner
+│   │   └── ServerFactory.h      # CreateServer()
+│   └── source/
+│       ├── NetServerIO.cpp      # 创建 io_context、独立 IO 线程与异常捕获
+│       └── ServerFactory.cpp    # CreateServer：传入回调、返回创建好的 Server
 ├── Client/                      # 客户端库源码（提交）
 │   ├── include/
 │   │   └── NetClient.h          # Client 声明
@@ -75,9 +88,14 @@ NetWorkCommunication/
 │       └── NetClient.cpp        # 异步连接（成员 resolver）、消息回调、stop
 ├── HttpServer/                  # HTTP 服务端库源码（提交，基于 Boost.Beast）
 │   ├── include/
-│   │   └── NetHttpServer.h      # HttpSession / HttpServer 声明
+│   │   ├── HttpTypes.h          # ResponseHeaders / Url / HttpHandleFunction
+│   │   ├── HttpSession.h        # HttpSession 声明
+│   │   ├── HttpServer.h         # HttpServer 声明
+│   │   ├── HttpUtil.h           # 内部辅助（ErrorBody 等，不对外安装）
+│   │   └── NetHttpServer.h      # 聚合头：一次引入 HttpTypes / HttpSession / HttpServer
 │   └── source/
-│       └── NetHttpServer.cpp    # 请求解析、keep-alive、同步/异步回包、HTTP 巡检线程
+│       ├── HttpSession.cpp      # 请求解析、keep-alive、同步/异步回包
+│       └── HttpServer.cpp       # HTTP acceptor、会话管理与巡检线程
 ├── HttpClient/                  # 出站 HTTP 客户端库源码（提交，基于 Boost.Beast + OpenSSL）
 │   ├── include/
 │   │   └── NetHttpClient.h      # HttpClient / Request / Response 声明
@@ -163,9 +181,9 @@ cmake --build build --config Debug
 | 目标                | 类型       | 说明                                                                                        |
 | ------------------- | ---------- | ------------------------------------------------------------------------------------------- |
 | `CommonNetCore`     | 静态库     | 协议 / 连接核心（`connon/source/NetConnection.cpp`），链接 `jyoushitou::Utils`               |
-| `CommonNetServer`   | 静态库     | 服务端（`Server/source/NetServer.cpp`），链接 `CommonNetCore`                               |
+| `CommonNetServer`   | 静态库     | 服务端（`Server/source/NetServer.cpp` + `NetSession.cpp` + `ServerConn/source/NetServerIO.cpp` + `ServerFactory.cpp`），链接 `CommonNetCore` |
 | `CommonNetClient`   | 静态库     | 客户端（`Client/source/NetClient.cpp`），链接 `CommonNetCore`                               |
-| `CommonNetHttpServer` | 静态库   | HTTP 服务端（`HttpServer/source/NetHttpServer.cpp`），链接 `CommonNetServer` + `Boost::beast` / `Boost::json`（`-DCOMMONNET_BUILD_HTTP_SERVER=OFF` 可关闭） |
+| `CommonNetHttpServer` | 静态库   | HTTP 服务端（`HttpServer/source/HttpServer.cpp` + `HttpSession.cpp`），链接 `CommonNetServer` + `Boost::beast` / `Boost::json`（`-DCOMMONNET_BUILD_HTTP_SERVER=OFF` 可关闭） |
 | `CommonNetHttpClient` | 静态库   | 出站 HTTP 客户端（`HttpClient/source/NetHttpClient.cpp`），链接 `CommonNetCore` + `OpenSSL::SSL` / `OpenSSL::Crypto`（`-DCOMMONNET_BUILD_HTTP_CLIENT=OFF` 可关闭并省掉 OpenSSL） |
 | `Server` / `Client` / `HttpServer` | 可执行文件 | 示例程序，位于构建目录 `examples/` 下（`-DCOMMONNET_BUILD_EXAMPLES=OFF` 可关闭） |
 
@@ -301,10 +319,9 @@ curl http://127.0.0.1:27080/slow      # 异步回包：约 500ms 后返回
 
 ```cpp
 #include "NetServer.h"
+#include "NetServerIO.h"   // IORunner
+#include "ServerFactory.h" // CreateServer
 #include "Utils.h"
-
-boost::asio::io_context io;
-boost::asio::ip::tcp::endpoint ep(boost::asio::ip::tcp::v4(), 26990);
 
 // 业务回调：参数为（会话, 消息ID, 消息体），无返回值；回复需显式调用 session->reply
 auto handler = std::make_shared<Net::Server::HandleFunction>(
@@ -317,13 +334,11 @@ auto handler = std::make_shared<Net::Server::HandleFunction>(
             session->reply(msg_id, "服务器已经收到消息");
         });
 
-// 创建服务器：Server(io, ep, HF,
-//                     timeOut=60,        // 会话空闲超时（秒）
-//                     checkTime=60,      // 巡检周期（秒）
-//                     maxSendBufLen=10MB,// 单会话发送队列积压上限
-//                     sessionTimeOut=60, // 忙超时（供派生类使用）
-//                     maxConnections=1024) // 最大并发连接数，<=0 表示不限制
-auto server = std::make_shared<Net::Server::Server>(io, ep, handler, 60, 60, 1024 * 1024 * 100);
+// 创建服务器：传入回调与端口号，返回创建好的 Server 对象（只返回它）。
+// io_context 与监听端点（0.0.0.0:port）都由 CreateServer 内部构造并交给 Server 持有，
+// 需要时用 server->io() 取回。其余参数与 Server 构造相同：
+//   timeOut=60, checkTime=60, maxSendBufLen=10MB, sessionTimeOut=60, maxConnections=1024
+auto server = Net::Server::CreateServer(handler, 26990, 60, 60, 1024 * 1024 * 100);
 
 // 注册优雅退出回调（Ctrl+C / 关窗时由 Utils::Exit 触发）
 // 用 weak_ptr 捕获：全局回调表没有反注册接口，按值捕获 shared_ptr 会让 Server 活过 main，
@@ -349,19 +364,24 @@ catch (const std::exception& e)
     return -1;
 }
 
-// 网络线程
-std::thread io_thread([&io] { io.run(); });
+// 网络线程：IORunner 在独立线程里 run(io)，异常会被捕获并打日志；
+// 析构时自动 stop + join，也可以显式 stop() / join()
+Net::Server::IORunner ioRunner(server->io());
 
 // 主线程阻塞等待退出信号
 Utils::Exit::waitExit();
 
 // 停止服务器（幂等；内部会关闭监听器与全部会话）
 server->stop();
-io_thread.join();
+ioRunner.join();
 
 // 让 Server 先于 io_context 析构
 server.reset();
 ```
+
+> `ServerConn/include/NetServerIO.h`（安装后位于 `include/jyoushitou/commonnet/serverconn/`，包含目录由 `jyoushitou::Net::Server` 自动下发）提供两个东西：`Net::Server::CreateIO()` 返回 `std::shared_ptr<boost::asio::io_context>`；`Net::Server::IORunner` 把「独立线程 + `io.run()` + 异常捕获 + stop/join」收在一起。注意 `IORunner` 构造后线程立即启动，调用前必须保证 `io` 里已有挂起任务（通常就是先 `server->start()`）。
+>
+> `ServerConn/include/ServerFactory.h` 提供 `Net::Server::CreateServer`：`CreateServer(回调, 端口, ...)` 传入业务回调与端口号；`CreateServer(回调, ep, ...)` 是重载，可直接传监听端点（自定义监听地址 / IPv6）。两者都返回创建好的 `std::shared_ptr<Net::Server::Server>`，`io_context` 在工厂内部创建并把所有权交给 Server（端口重载的监听端点就是 `0.0.0.0:port`）。`Server(io_context&, ...)` 旧构造仍然可用（非拥有别名，调用方须保证 io 活得比 Server 久）；`Server(shared_ptr<io_context>, ...)` 为持有所有权的构造。
 
 ### 客户端
 

@@ -234,7 +234,7 @@ namespace Net::Server::HttpServer
         }
 
         // 创建一个 socket 用于 accept
-        auto sock = std::make_shared<boost::asio::ip::tcp::socket>(ioc);
+        auto sock = std::make_shared<boost::asio::ip::tcp::socket>(*ioc);
 
         // 异步等待并接受新连接
         httpAcceptor.async_accept(
@@ -272,7 +272,7 @@ namespace Net::Server::HttpServer
                     const long long delayMs = (std::min)(5000LL, 100LL << shift);
 
                     // 按退避时长重试（100ms → 200ms → … 上限 5s），避免出错时空转把 CPU 打满
-                    auto timer = std::make_shared<boost::asio::steady_timer>(ioc, std::chrono::milliseconds(delayMs));
+                    auto timer = std::make_shared<boost::asio::steady_timer>(*ioc, std::chrono::milliseconds(delayMs));
                     timer->async_wait(
                         [this, self, timer](const boost::system::error_code&)
                         {
@@ -297,7 +297,7 @@ namespace Net::Server::HttpServer
                 // HttpSession 继承自 enable_shared_from_this，必须用 shared_ptr 管理
                 // 构造函数按值接收 socket，需 std::move(*sock)；
                 // 第 5 个参数是基类的发送队列上限（HTTP 不使用，用具名常量标明语义）
-                auto session = std::make_shared<HttpSession>(ioc, std::move(*sock), HHF, httpTimeOut,
+                auto session = std::make_shared<HttpSession>(*ioc, std::move(*sock), HHF, httpTimeOut,
                                                             kBaseSendQueueUnused, maxHttpHeaderLen, maxHttpSendBufLen,
                                                             trustProxy); // 把「是否信任代理头」快照给会话
                 // 开启 TCP_NODELAY（禁用 Nagle，小包立即发送）
@@ -351,7 +351,7 @@ namespace Net::Server::HttpServer
             }
 
             // post 到 io_context，在 IO 线程内清理失效会话（避免跨线程直接改 httpSessions）
-            boost::asio::post(ioc,
+            boost::asio::post(*ioc,
                               [this, self]()
                               {
                                   // 逐个会话检查
@@ -444,14 +444,14 @@ namespace Net::Server::HttpServer
         auto self = std::static_pointer_cast<HttpServer>(selfWeak.lock());
 
         // 从未启动过 / 正在析构 / IO 线程已停：投递出去也没人执行 → 就地同步关闭
-        if (!self || ioc.stopped())
+        if (!self || ioc->stopped())
         {
             closeHttpAll();
             return;
         }
 
         // post 到 IO 线程执行关闭动作（关的是 HTTP 自己的监听器与会话表）
-        boost::asio::post(ioc, [this, self]() { closeHttpAll(); });
+        boost::asio::post(*ioc, [this, self]() { closeHttpAll(); });
     }
 
     /// @brief 关闭监听器与全部会话

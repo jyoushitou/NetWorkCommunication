@@ -3,7 +3,9 @@
 # （C++17 / WIN32_LEAN_AND_MEAN / _WIN32_WINNT / MSVC /MP /FS /utf-8 —— /utf-8 必须有，
 #   否则源码里的中文注释会被按本地代码页解析，可能把下一行吞进注释）
 
-add_executable(Server ${CMAKE_CURRENT_SOURCE_DIR}/Server/main.cpp) # 生成服务端示例可执行文件 Server（MSVC 下即 Server.exe，输出到 <构建目录>/examples/<配置>/）
+add_executable(Server # 生成服务端示例可执行文件 Server（MSVC 下即 Server.exe，输出到 <构建目录>/examples/<配置>/）
+    ${CMAKE_CURRENT_SOURCE_DIR}/Server/main.cpp # 入口：创建 IO、Server 与退出流程
+    ${CMAKE_CURRENT_SOURCE_DIR}/Server/ServerHandler.cpp) # 业务回调实现（HandleMessage）
 target_link_libraries(Server PRIVATE CommonNetServer) # PRIVATE：只有示例自己需要服务端库；可执行文件没有下游，不必向外传播
 common_net_options(Server) # 套用根 CMakeLists.txt 里的公共属性
 

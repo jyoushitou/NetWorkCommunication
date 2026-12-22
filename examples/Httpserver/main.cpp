@@ -6,6 +6,7 @@
 
 // examples/Httpserver/main.cpp
 #include "NetHttpServer.h"
+#include "NetServerIO.h"
 #include "Utils.h"
 
 #include <boost/asio.hpp>
@@ -21,7 +22,7 @@ constexpr unsigned short HttpPort = 27080;
 /// @brief 服务 ID 的存放位置说明
 /// @details serviceID 由 vcpkg 的 jyoushitou-utils 包（Utils.dll）定义并导出，使用方只需在运行时赋值，
 ///          不要在消费侧再给定义（会与 Utils.dll 冲突）。
-/// @note 见 main() 里的 Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;
+/// @note 见 main() 里的 Utils::ServiceID::serviceID = Utils::ServiceID::Test;
 
 int main()
 {
@@ -32,13 +33,13 @@ int main()
     const auto serviceCfg = Utils::ServiceID::currentServiceConfig();
     if (!serviceCfg.fromFile)
     {
-        Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;
-        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error +
-                            "），回退为 RPCGateway");
+        Utils::ServiceID::serviceID = Utils::ServiceID::Test;
+        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error + "），回退为 Test");
     }
     Utils::Out::Release::outMsg("服务编号：" + Utils::ServiceID::serviceName());
 
-    boost::asio::io_context io;
+    // 创建 io_context（由库的辅助函数统一创建，shared_ptr 由 Server 与 IORunner 共享）
+    auto io = Net::Server::CreateIO();
 
     // 基类 Server 的端点是"占位"的：HttpServer 自己用 epHttp 监听，基类 acceptor 不会被打开，
     // 这里传端口 0 只是为了满足构造签名
@@ -59,13 +60,14 @@ int main()
             {
                 // 模拟慢业务：不在 IO 线程里阻塞，丢给工作线程后再回包
                 auto seq = url.seq;
-                std::thread([session, seq]()
-                            {
-                                std::this_thread::sleep_for(std::chrono::milliseconds(500));
-                                // 异步回包接口线程安全；会话已关闭时会被内部丢弃
-                                session->httpAsyncReplay(seq, "{\"code\":0,\"msg\":\"slow ok\"}",
-                                                         boost::beast::http::status::ok);
-                            })
+                std::thread(
+                    [session, seq]()
+                    {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                        // 异步回包接口线程安全；会话已关闭时会被内部丢弃
+                        session->httpAsyncReplay(seq, "{\"code\":0,\"msg\":\"slow ok\"}",
+                                                 boost::beast::http::status::ok);
+                    })
                     .detach();
                 return;
             }
@@ -79,12 +81,12 @@ int main()
     std::shared_ptr<Net::Server::HttpServer::HttpServer> server;
     try
     {
-        server = std::make_shared<Net::Server::HttpServer::HttpServer>(io, epTcp, epHttp, hhf);
+        server = std::make_shared<Net::Server::HttpServer::HttpServer>(*io, epTcp, epHttp, hhf);
     }
     catch (const std::exception& e)
     {
         Utils::Out::Release::outErr(std::string("HTTP 服务器创建失败（端口 ") + std::to_string(HttpPort) +
-                           " 可能已被占用）：" + e.what());
+                                    " 可能已被占用）：" + e.what());
         return -1;
     }
 
@@ -110,23 +112,8 @@ int main()
         return -1;
     }
 
-    // IO 线程
-    std::thread ioThread(
-        [&io]()
-        {
-            try
-            {
-                io.run();
-            }
-            catch (const std::exception& e)
-            {
-                Utils::Out::Release::outMsg(std::string("网络线程出现错误：") + e.what());
-            }
-            catch (...)
-            {
-                Utils::Out::Release::outMsg("网络线程出现未知错误");
-            }
-        });
+    // IO 线程：由 IORunner 管理（独立线程 run、异常捕获、stop/join 收尾）
+    Net::Server::IORunner ioRunner(io);
 
     Utils::Out::Release::outMsg("HTTP 服务已启动，监听端口 " + std::to_string(HttpPort));
     Utils::Out::Release::outMsg("试试：curl http://127.0.0.1:27080/        （同步回包）");
@@ -138,9 +125,9 @@ int main()
     Utils::Out::Release::outMsg("HTTP 服务器正在退出...");
 
     server->stop();
-    ioThread.join();
+    ioRunner.join();
 
-    // 确保 Server 先于 io_context 析构（io 是 main 的局部变量，销毁顺序在其后）
+    // 确保 Server 先于 io_context 析构（io 仍由 main 的 shared_ptr 持有，销毁顺序在其后）
     server.reset();
 
     Utils::Out::Release::outMsg("HTTP 服务器已退出");
