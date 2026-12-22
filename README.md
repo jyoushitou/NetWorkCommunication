@@ -323,8 +323,6 @@ curl http://127.0.0.1:27080/slow      # 异步回包：约 500ms 后返回
 #include "ServerFactory.h" // CreateServer
 #include "Utils.h"
 
-boost::asio::ip::tcp::endpoint ep(boost::asio::ip::tcp::v4(), 26990);
-
 // 业务回调：参数为（会话, 消息ID, 消息体），无返回值；回复需显式调用 session->reply
 auto handler = std::make_shared<Net::Server::HandleFunction>(
     [](const std::shared_ptr<Net::Server::Session>& session, const unsigned long long& msg_id,
@@ -336,11 +334,11 @@ auto handler = std::make_shared<Net::Server::HandleFunction>(
             session->reply(msg_id, "服务器已经收到消息");
         });
 
-// 创建服务器：传入回调，返回创建好的 Server 对象（只返回它）。
-// io_context 由 CreateServer 内部创建并交给 Server 持有，需要时用 server->io() 取回。
-// 其余参数与 Server 构造相同：
+// 创建服务器：传入回调与端口号，返回创建好的 Server 对象（只返回它）。
+// io_context 与监听端点（0.0.0.0:port）都由 CreateServer 内部构造并交给 Server 持有，
+// 需要时用 server->io() 取回。其余参数与 Server 构造相同：
 //   timeOut=60, checkTime=60, maxSendBufLen=10MB, sessionTimeOut=60, maxConnections=1024
-auto server = Net::Server::CreateServer(handler, ep, 60, 60, 1024 * 1024 * 100);
+auto server = Net::Server::CreateServer(handler, 26990, 60, 60, 1024 * 1024 * 100);
 
 // 注册优雅退出回调（Ctrl+C / 关窗时由 Utils::Exit 触发）
 // 用 weak_ptr 捕获：全局回调表没有反注册接口，按值捕获 shared_ptr 会让 Server 活过 main，
@@ -383,7 +381,7 @@ server.reset();
 
 > `ServerConn/include/NetServerIO.h`（安装后位于 `include/jyoushitou/commonnet/serverconn/`，包含目录由 `jyoushitou::Net::Server` 自动下发）提供两个东西：`Net::Server::CreateIO()` 返回 `std::shared_ptr<boost::asio::io_context>`；`Net::Server::IORunner` 把「独立线程 + `io.run()` + 异常捕获 + stop/join」收在一起。注意 `IORunner` 构造后线程立即启动，调用前必须保证 `io` 里已有挂起任务（通常就是先 `server->start()`）。
 >
-> `ServerConn/include/ServerFactory.h` 提供 `Net::Server::CreateServer(回调, 端点, ...)`：传入业务回调，返回创建好的 `std::shared_ptr<Net::Server::Server>`；`io_context` 由工厂 `CreateIO()` 创建后交给 Server 持有。`Server(io_context&, ...)` 旧构造仍然可用（非拥有别名，调用方须保证 io 活得比 Server 久）；`Server(shared_ptr<io_context>, ...)` 为持有所有权的构造。
+> `ServerConn/include/ServerFactory.h` 提供 `Net::Server::CreateServer(回调, 端口, ...)`：传入业务回调与端口号，返回创建好的 `std::shared_ptr<Net::Server::Server>`；`io_context` 与监听端点（`0.0.0.0:port`）都在工厂内部构造，io 所有权交给 Server。`Server(io_context&, ...)` 旧构造仍然可用（非拥有别名，调用方须保证 io 活得比 Server 久）；`Server(shared_ptr<io_context>, ...)` 为持有所有权的构造。
 
 ### 客户端
 

@@ -25,7 +25,7 @@
 ///             只有回到「源码内置 / 静态库」形态时才需要在程序里补这份定义。
 
 // 服务器监听端口
-constexpr int ListenPort = 26990;
+constexpr unsigned short ListenPort = 26990;
 
 int main()
 {
@@ -45,16 +45,13 @@ int main()
 
     Utils::Out::Release::outMsg("正在启动通讯服务...");
 
-    // 创建监听端点
-    boost::asio::ip::tcp::endpoint ep(boost::asio::ip::tcp::v4(), ListenPort);
-
     // 业务回调：独立函数 HandleMessage（见 ServerHandler.h/.cpp），在 IO 线程中执行
     // 库只把消息交给回调，不会自动回包；回复需在回调内调用 session->reply()
     auto handler = std::make_shared<Net::Server::HandleFunction>(HandleMessage);
 
-    // 创建服务器对象：io_context 由 CreateServer 内部创建并交给 Server 持有，
-    // 这里只传监听端点与业务回调（会话空闲超时 60 秒、监控线程巡检周期 60 秒、每个会话发送队列上限 100MB）
-    auto server = Net::Server::CreateServer(handler, ep, 60, 60, 1024 * 1024 * 100);
+    // 创建服务器对象：io_context 与监听端点（0.0.0.0:ListenPort）都由 CreateServer 内部构造并交给 Server 持有，
+    // 这里只传业务回调与端口号（会话空闲超时 60 秒、监控线程巡检周期 60 秒、每个会话发送队列上限 100MB）
+    auto server = Net::Server::CreateServer(handler, ListenPort, 60, 60, 1024 * 1024 * 100);
 
     // 注册优雅退出回调：收到退出信号时停止服务器
     // 用 weak_ptr 捕获：全局回调表没有反注册接口，按值捕获 shared_ptr 会让 Server 活过 main，
