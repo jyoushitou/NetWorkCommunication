@@ -381,7 +381,7 @@ server.reset();
 
 > `ServerConn/include/NetServerIO.h`（安装后位于 `include/jyoushitou/commonnet/serverconn/`，包含目录由 `jyoushitou::Net::Server` 自动下发）提供两个东西：`Net::Server::CreateIO()` 返回 `std::shared_ptr<boost::asio::io_context>`；`Net::Server::IORunner` 把「独立线程 + `io.run()` + 异常捕获 + stop/join」收在一起。注意 `IORunner` 构造后线程立即启动，调用前必须保证 `io` 里已有挂起任务（通常就是先 `server->start()`）。
 >
-> `ServerConn/include/ServerFactory.h` 提供 `Net::Server::CreateServer(回调, 端口, ...)`：传入业务回调与端口号，返回创建好的 `std::shared_ptr<Net::Server::Server>`；`io_context` 与监听端点（`0.0.0.0:port`）都在工厂内部构造，io 所有权交给 Server。`Server(io_context&, ...)` 旧构造仍然可用（非拥有别名，调用方须保证 io 活得比 Server 久）；`Server(shared_ptr<io_context>, ...)` 为持有所有权的构造。
+> `ServerConn/include/ServerFactory.h` 提供 `Net::Server::CreateServer`：`CreateServer(回调, 端口, ...)` 传入业务回调与端口号；`CreateServer(回调, ep, ...)` 是重载，可直接传监听端点（自定义监听地址 / IPv6）。两者都返回创建好的 `std::shared_ptr<Net::Server::Server>`，`io_context` 在工厂内部创建并把所有权交给 Server（端口重载的监听端点就是 `0.0.0.0:port`）。`Server(io_context&, ...)` 旧构造仍然可用（非拥有别名，调用方须保证 io 活得比 Server 久）；`Server(shared_ptr<io_context>, ...)` 为持有所有权的构造。
 
 ### 客户端
 
