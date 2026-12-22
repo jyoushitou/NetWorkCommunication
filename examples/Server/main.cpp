@@ -6,12 +6,12 @@
 
 // examples/Server/main.cpp
 #include "NetServer.h"
+#include "NetServerIO.h"
 #include "Utils.h"
 
 #include <boost/asio.hpp>
 
 #include <memory>
-#include <thread>
 #include <string>
 
 /// @brief      服务ID的存放位置说明
@@ -43,8 +43,8 @@ int main()
 
     Utils::Out::Release::outMsg("正在启动通讯服务...");
 
-    // 创建 io_context
-    boost::asio::io_context io;
+    // 创建 io_context（由库的辅助函数统一创建，shared_ptr 由 Server 与 IORunner 共享）
+    auto io = Net::Server::CreateIO();
 
     // 创建监听端点
     boost::asio::ip::tcp::endpoint ep(boost::asio::ip::tcp::v4(), ListenPort);
@@ -62,7 +62,7 @@ int main()
         });
 
     // 创建服务器对象（会话空闲超时 60 秒、监控线程巡检周期 60 秒、每个会话发送队列上限 100MB）
-    auto server = std::make_shared<Net::Server::Server>(io, ep, handler, 60, 60, 1024 * 1024 * 100);
+    auto server = std::make_shared<Net::Server::Server>(*io, ep, handler, 60, 60, 1024 * 1024 * 100);
 
     // 注册优雅退出回调：收到退出信号时停止服务器
     // 用 weak_ptr 捕获：全局回调表没有反注册接口，按值捕获 shared_ptr 会让 Server 活过 main，
@@ -92,23 +92,8 @@ int main()
 
     Utils::Out::Release::outMsg("服务器启动，监听端口 " + std::to_string(ListenPort) + " ...等待连接中");
 
-    // io_context 在独立线程中运行
-    std::thread io_thread(
-        [&io]()
-        {
-            try
-            {
-                io.run();
-            }
-            catch (const std::exception& e)
-            {
-                Utils::Out::Release::outMsg("网络线程出现错误" + std::string(e.what()));
-            }
-            catch (...)
-            {
-                Utils::Out::Release::outMsg("出现未知错误");
-            }
-        });
+    // IO 线程：由 IORunner 管理（独立线程 run、异常捕获、stop/join 收尾）
+    Net::Server::IORunner ioRunner(io);
 
     // 主线程阻塞等待退出信号
     Utils::Exit::waitExit();
@@ -118,10 +103,10 @@ int main()
     // 停止服务器（幂等，可安全重复调用）
     server->stop();
 
-    // 等待 IO 线程结束
-    io_thread.join();
+    // 等待 IO 线程结束（幂等；析构时也会 stop + join）
+    ioRunner.join();
 
-    // 关键：让 Server 先于 io_context 析构（io 是 main 的局部变量，销毁顺序在其后）
+    // 关键：让 Server 先于 io_context 析构（io 仍由 main 的 shared_ptr 持有，销毁顺序在其后）
     server.reset();
 
     Utils::Out::Release::outMsg("服务器退出");
