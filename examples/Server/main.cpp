@@ -7,6 +7,8 @@
 // examples/Server/main.cpp
 #include "NetServer.h"
 #include "NetServerIO.h"
+#include "ServerFactory.h" // CreateServer
+#include "ServerHandler.h" // 业务回调 HandleMessage
 #include "Utils.h"
 
 #include <boost/asio.hpp>
@@ -43,26 +45,16 @@ int main()
 
     Utils::Out::Release::outMsg("正在启动通讯服务...");
 
-    // 创建 io_context（由库的辅助函数统一创建，shared_ptr 由 Server 与 IORunner 共享）
-    auto io = Net::Server::CreateIO();
-
     // 创建监听端点
     boost::asio::ip::tcp::endpoint ep(boost::asio::ip::tcp::v4(), ListenPort);
 
-    // 业务回调：在 IO 线程中执行，无返回值；回复需在回调内调用 session->reply()
-    auto handler = std::make_shared<Net::Server::HandleFunction>(
-        [](const std::shared_ptr<Net::Server::Session>& session, const unsigned long long& msg_id,
-           const std::string& msg)
-        {
-            Utils::Out::Release::outMsg("收到客户端消息: " + msg);
+    // 业务回调：独立函数 HandleMessage（见 ServerHandler.h/.cpp），在 IO 线程中执行
+    // 库只把消息交给回调，不会自动回包；回复需在回调内调用 session->reply()
+    auto handler = std::make_shared<Net::Server::HandleFunction>(HandleMessage);
 
-            // TODO: 在这里编写你的业务处理逻辑
-
-            session->reply(msg_id, "服务器已经收到消息");
-        });
-
-    // 创建服务器对象（会话空闲超时 60 秒、监控线程巡检周期 60 秒、每个会话发送队列上限 100MB）
-    auto server = std::make_shared<Net::Server::Server>(*io, ep, handler, 60, 60, 1024 * 1024 * 100);
+    // 创建服务器对象：io_context 由 CreateServer 内部创建并交给 Server 持有，
+    // 这里只传监听端点与业务回调（会话空闲超时 60 秒、监控线程巡检周期 60 秒、每个会话发送队列上限 100MB）
+    auto server = Net::Server::CreateServer(handler, ep, 60, 60, 1024 * 1024 * 100);
 
     // 注册优雅退出回调：收到退出信号时停止服务器
     // 用 weak_ptr 捕获：全局回调表没有反注册接口，按值捕获 shared_ptr 会让 Server 活过 main，
@@ -93,7 +85,8 @@ int main()
     Utils::Out::Release::outMsg("服务器启动，监听端口 " + std::to_string(ListenPort) + " ...等待连接中");
 
     // IO 线程：由 IORunner 管理（独立线程 run、异常捕获、stop/join 收尾）
-    Net::Server::IORunner ioRunner(io);
+    // io_context 的所有权在 Server 里，通过 server->io() 取回
+    Net::Server::IORunner ioRunner(server->io());
 
     // 主线程阻塞等待退出信号
     Utils::Exit::waitExit();

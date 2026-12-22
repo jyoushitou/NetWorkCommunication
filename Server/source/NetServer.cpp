@@ -11,7 +11,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace Net
 {
@@ -22,10 +24,24 @@ namespace Net
             /// @brief 优雅关闭的宽限期（秒）：超过则强制断开
             /// @details 对端不读数据时 async_write 永远完不成，优雅关闭会一直挂着
             constexpr long long kCloseGraceSeconds = 30;
+
+            /// @brief 校验 io_context 非空并返回引用
+            /// @details 供构造函数初始化 acceptor 时使用；为空直接抛，避免解引用空指针
+            /// @param[in] io 待校验的 io_context
+            /// @return io_context 的引用
+            boost::asio::io_context& CheckIO(const std::shared_ptr<boost::asio::io_context>& io)
+            {
+                if (!io)
+                {
+                    throw std::invalid_argument("Server: io_context 不能为空");
+                }
+                return *io;
+            }
         } // namespace
 
-        /// @brief      构造函数
-        /// @details    服务器的构造，完成 acceptor 的 open / set_option / bind / listen，并保存各项参数
+        /// @brief      构造函数（不持有 io_context 所有权）
+        /// @details    把 io 包装成不删除的 shared_ptr 后委托给持有所有权的构造函数；
+        ///             调用方必须保证 io 的生命周期长于本服务器
         /// @param[in] io 服务器的io_context
         /// @param[in] ep 监听的本地端点（地址与端口）
         /// @param[in] HF 业务处理回调（回调内调用 session->reply 回复，库不会自动回包）
@@ -37,7 +53,26 @@ namespace Net
         Server::Server(boost::asio::io_context& io, boost::asio::ip::tcp::endpoint ep,
                        std::shared_ptr<HandleFunction> HF, long long timeOut, long long checkTime, int maxSendBufLen,
                        long long sessionTimeOut, int maxConnections)
-            : ioc(io), ep(ep), acceptor(io)
+            : Server(std::shared_ptr<boost::asio::io_context>(&io, [](boost::asio::io_context*) {}), ep,
+                     std::move(HF), timeOut, checkTime, maxSendBufLen, sessionTimeOut, maxConnections)
+        {
+        }
+
+        /// @brief      构造函数（持有 io_context 所有权）
+        /// @details    服务器的构造，完成 acceptor 的 open / set_option / bind / listen，并保存各项参数；
+        ///             io_context 由本服务器持有，生命周期不再依赖调用方
+        /// @param[in] io 共享的 io_context（不能为空）
+        /// @param[in] ep 监听的本地端点（地址与端口）
+        /// @param[in] HF 业务处理回调（回调内调用 session->reply 回复，库不会自动回包）
+        /// @param[in] timeOut 会话空闲超时时间（秒）
+        /// @param[in] checkTime 监控线程检查会话的周期（秒）
+        /// @param[in] maxSendBufLen 每个会话的发送队列允许积压的最大字节数
+        /// @warning    非正数入参会回退为默认值（60 / 60 / 10MB）并打印错误日志
+        /// @note
+        Server::Server(std::shared_ptr<boost::asio::io_context> io, boost::asio::ip::tcp::endpoint ep,
+                       std::shared_ptr<HandleFunction> HF, long long timeOut, long long checkTime, int maxSendBufLen,
+                       long long sessionTimeOut, int maxConnections)
+            : ioc(std::move(io)), ep(ep), acceptor(CheckIO(ioc))
         {
             // 给智能指针赋值
             this->HF = HF;
@@ -70,6 +105,11 @@ namespace Net
             acceptorConnectionCount = 0;
 
             Utils::Out::Release::outMsg("服务器对象初始化完成");
+        }
+
+        std::shared_ptr<boost::asio::io_context> Server::io() const noexcept
+        {
+            return ioc;
         }
 
         bool Server::openAcceptor(boost::system::error_code& ec)
@@ -186,7 +226,7 @@ namespace Net
         }
 
         /// @brief 关闭监听器与全部会话并清空会话表
-        /// @warning 只能在 IO 线程内调用；**例外**：析构阶段 / ioc.stopped() 时
+        /// @warning 只能在 IO 线程内调用；**例外**：析构阶段 / ioc->stopped() 时
         ///          （那时 IO 线程不跑了，也不会有别的线程动 sessions）
         void Server::closeAll()
         {
@@ -195,7 +235,7 @@ namespace Net
             acceptor.close(ec);
 
             // IO 线程不会再执行任何 handler
-            const bool ioDead = ioc.stopped();
+            const bool ioDead = ioc->stopped();
             // 单独通知每个session
             for (auto& session : sessions)
             {
@@ -234,7 +274,7 @@ namespace Net
             }
 
             // 创建一个 socket 用于 accept
-            auto sock = std::make_shared<boost::asio::ip::tcp::socket>(ioc);
+            auto sock = std::make_shared<boost::asio::ip::tcp::socket>(*ioc);
 
             // 异步等待并接受新连接
             acceptor.async_accept(
@@ -260,7 +300,7 @@ namespace Net
 
                         // Session 继承自 enable_shared_from_this，必须用 shared_ptr 管理
                         // 构造函数按值接收 socket，需 std::move(*sock)
-                        auto session = std::make_shared<Session>(ioc, std::move(*sock), HF, timeOut, maxSendBufLen);
+                        auto session = std::make_shared<Session>(*ioc, std::move(*sock), HF, timeOut, maxSendBufLen);
                         // 开启 TCP_NODELAY（禁用 Nagle，小包立即发送）
                         session->offNoDelay();
                         // 将session放入sessions里面
@@ -306,7 +346,7 @@ namespace Net
                         const long long delayMs = (std::min)(5000LL, 100LL << shift);
 
                         // 按退避时长重试（100ms → 200ms → … 上限 5s）
-                        auto timer = std::make_shared<boost::asio::steady_timer>(ioc, std::chrono::milliseconds(delayMs));
+                        auto timer = std::make_shared<boost::asio::steady_timer>(*ioc, std::chrono::milliseconds(delayMs));
                         timer->async_wait(
                             [this, self, timer](const boost::system::error_code& waitEC)
                             {
@@ -358,7 +398,7 @@ namespace Net
                     return;
                 }
                 // post 到 io_context，在 IO 线程内清理失效会话（避免跨线程直接改 sessions）
-                boost::asio::post(ioc,
+                boost::asio::post(*ioc,
                                   [this, self]()
                                   {
                                       // 逐个会话检查
@@ -449,14 +489,14 @@ namespace Net
             auto self = selfWeak.lock();
 
             // 从未 start() / 正在析构 / IO 线程已停：投递出去也没人执行 → 就地同步关闭
-            if (self == nullptr || ioc.stopped())
+            if (self == nullptr || ioc->stopped())
             {
                 closeAll();
                 return;
             }
 
             // post 到 IO 线程执行关闭动作（复用 closeAll，避免两份关闭逻辑漂移）
-            boost::asio::post(ioc, [this, self]() { closeAll(); });
+            boost::asio::post(*ioc, [this, self]() { closeAll(); });
         }
 
     } // namespace Server

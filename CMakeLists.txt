@@ -116,7 +116,7 @@ if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND NOT CMAKE_GENERATOR_PLATFORM) # 
 endif() # 平台默认值设置结束
 
 project(NetWorkCommunication # 声明工程：确定 PROJECT_NAME / PROJECT_VERSION，并触发编译器探测
-    VERSION 1.3.0 # 版本号：会写进 jyoushitou-commonnet-config-version.cmake，供下游 find_package(jyoushitou-commonnet 1.2) 做兼容判断
+    VERSION 1.4.0 # 版本号：会写进 jyoushitou-commonnet-config-version.cmake，供下游 find_package(jyoushitou-commonnet 1.2) 做兼容判断
     DESCRIPTION "Boost.Asio based C++ network communication library" # 工程描述，仅作文档用途
     LANGUAGES CXX) # 只启用 C++：纯 C++ 工程，不必让 CMake 额外探测 C 编译器
 
@@ -260,6 +260,7 @@ set_target_properties(CommonNetCore PROPERTIES EXPORT_NAME Net::Core) # 导出�
 add_library(CommonNetServer # 服务端库（默认静态库）
     Server/source/NetServer.cpp # 服务端：accept、会话管理、超时巡检与回收
     ServerConn/source/NetServerIO.cpp # ServerConn（Server 公共函数）：CreateIO / IORunner
+    ServerConn/source/ServerFactory.cpp # ServerConn（Server 公共函数）：CreateServer 工厂
     Server/source/NetSession.cpp) # 会话：收包业务、回包、关闭与超时判定
 common_net_options(CommonNetServer) # 套用公共属性
 target_include_directories(CommonNetServer PUBLIC # PUBLIC：NetServer.h 是公开头文件
@@ -410,6 +411,7 @@ set(COMMONNET_PUBLIC_HEADERS # 公开头文件清单：<源文件相对路径>|<
     "Server/include/NetSession.h|jyoushitou/commonnet/server" # 会话（Session）
     "Server/include/NetServer.h|jyoushitou/commonnet/server" # 服务端（Server）
     "ServerConn/include/NetServerIO.h|jyoushitou/commonnet/serverconn" # ServerConn（Server 公共函数）：CreateIO / IORunner
+    "ServerConn/include/ServerFactory.h|jyoushitou/commonnet/serverconn" # ServerConn（Server 公共函数）：CreateServer
     "Client/include/NetClient.h|jyoushitou/commonnet/client") # 客户端库头文件
 
 if(COMMONNET_BUILD_HTTP_SERVER) # HTTP 服务端库开启时，它的公开头文件同样要参与同步
@@ -503,6 +505,7 @@ install(FILES # 安装服务端头文件
 
 install(FILES # 安装 ServerConn（Server 公共函数）头文件
     ServerConn/include/NetServerIO.h # CreateIO / IORunner
+    ServerConn/include/ServerFactory.h # CreateServer（传入回调，返回服务器对象）
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/serverconn) # 落到 include/jyoushitou/commonnet/serverconn
 
 install(FILES # 安装客户端头文件
