@@ -429,24 +429,24 @@ namespace Net
     /// @details    外部发送函数，显式指定 msg_id，校验通过后内部转调 send() 投递到 IO 线程
     /// @param[in] msg_id 消息全局唯一ID
     /// @param[in] msg 消息序列化字符串
-    /// @return     已成功投递返回 true；消息为空或超过 MAX_LENGTH 返回 false
-    /// @warning    线程安全，可在业务线程直接调用；消息非法时只返回 false，不会抛出异常
+    /// @return     投递成功返回 Utils::ReturnCode::Success；消息为空或超过 MAX_LENGTH 返回 InvalidParam
+    /// @warning    线程安全，可在业务线程直接调用；消息非法时只返回 InvalidParam，不会抛出异常
     /// @note
-    bool Connection::toSend(unsigned long long msg_id, const std::string& msg)
+    Utils::ReturnCode Connection::toSend(unsigned long long msg_id, const std::string& msg)
     {
         // 判断消息体是否合法
         if (msg.empty())
         {
-            return false;
+            return Utils::ReturnCode::InvalidParam;
         }
         else if (msg.size() > static_cast<std::size_t>(MAX_LENGTH))
         {
-            return false;
+            return Utils::ReturnCode::InvalidParam;
         }
 
         // 加入发送队列
         send(msg_id, msg);
-        return true;
+        return Utils::ReturnCode::Success;
     }
     /// @brief      发送消息到发送队列
     /// @details    把消息封装为发送任务（12 字节消息头 + 消息体）并加入发送队列，线程安全，可在外部线程调用

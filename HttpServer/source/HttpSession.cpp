@@ -310,9 +310,10 @@ namespace Net::Server::HttpServer
     /// @details    组报文 → 异步写 → 写完按 keep-alive 决定复用连接还是关闭
     /// @param[in] body 响应体（可为空：空串即 Content-Length: 0）
     /// @param[in] st 状态码
-    /// @return     报文已交给 socket 返回 true；本条请求已经回过包、本次被丢弃返回 false
+    /// @return     报文已交给 socket 返回 Utils::ReturnCode::Success；
+    ///             会话关闭中返回 Inactive；本条请求已经回过包返回 AlreadyExists
     /// @warning    每条请求只回一次包：重复调用会把两条响应拼到同一条流上，报文会直接乱掉
-    bool HttpSession::httpReplay(const std::string& body, boost::beast::http::status st)
+    Utils::ReturnCode HttpSession::httpReplay(const std::string& body, boost::beast::http::status st)
     {
         return httpReplayImpl(body, st, {});
     }
@@ -322,11 +323,12 @@ namespace Net::Server::HttpServer
     /// @param[in] body 响应体（可为空：空串即 Content-Length: 0）
     /// @param[in] st 状态码
     /// @param[in] headers 额外响应头（同名覆盖库内默认头）
-    /// @return     报文已交给 socket 返回 true；本条请求已经回过包、本次被丢弃返回 false
+    /// @return     报文已交给 socket 返回 Utils::ReturnCode::Success；
+    ///             会话关闭中返回 Inactive；本条请求已经回过包返回 AlreadyExists
     /// @warning    必须在 IO 线程内调用；业务线程请用带 headers 的 httpAsyncReplay
     /// @note
-    bool HttpSession::httpReplay(const std::string& body, boost::beast::http::status st,
-                                 const ResponseHeaders& headers)
+    Utils::ReturnCode HttpSession::httpReplay(const std::string& body, boost::beast::http::status st,
+                                              const ResponseHeaders& headers)
     {
         return httpReplayImpl(body, st, headers);
     }
@@ -337,23 +339,24 @@ namespace Net::Server::HttpServer
     /// @param[in] body 响应体（可为空：空串即 Content-Length: 0）
     /// @param[in] st 状态码
     /// @param[in] headers 额外响应头（Set-Cookie / X-Request-Id / X-Cache ...）
-    /// @return     报文已交给 socket 返回 true；本条请求已经回过包、本次被丢弃返回 false
+    /// @return     报文已交给 socket 返回 Utils::ReturnCode::Success；
+    ///             会话关闭中返回 Inactive；本条请求已经回过包返回 AlreadyExists
     /// @warning    每条请求只回一次包：重复调用会把两条响应拼到同一条流上，报文会直接乱掉
     /// @note
-    bool HttpSession::httpReplayImpl(const std::string& body, boost::beast::http::status st,
-                                     const ResponseHeaders& headers)
+    Utils::ReturnCode HttpSession::httpReplayImpl(const std::string& body, boost::beast::http::status st,
+                                                  const ResponseHeaders& headers)
     {
         if (isClosed())
         {
             Utils::Out::Debug::outDebug("会话关闭中，此次发送不发送");
-            return false;
+            return Utils::ReturnCode::Inactive;
         }
 
         // 一条请求只允许写出一条响应报文
         if (replied.exchange(true))
         {
             Utils::Out::Release::outWarn("本次 HTTP 请求已经回过包，忽略重复响应");
-            return false;
+            return Utils::ReturnCode::AlreadyExists;
         }
 
         // 只有请求体读完才允许复用连接：提前拒绝（413）时流里还有未读数据，必须关
@@ -437,7 +440,7 @@ namespace Net::Server::HttpServer
                                         });
 
         // 报文已经交给 socket，剩下的由写完成回调推进
-        return true;
+        return Utils::ReturnCode::Success;
     }
 
     /// @brief      线程安全地回复响应
