@@ -1,12 +1,12 @@
 {
-  "name": "commonnet",
-  "version": "1.0.0",
-  "description": "Boost.Asio based C++ network communication library: asynchronous TCP client/server plus an HTTP server layer, exported as the CMake targets Common::Net::Core / Server / Client / HttpServer.",
+  "name": "jyoushitou-commonnet",
+  "version": "1.4.0",
+  "description": "Boost.Asio based C++ network communication library: asynchronous TCP client/server plus HTTP server and HTTP client, exported as the CMake targets jyoushitou::Net::Core / Server / Client / HttpServer / HttpClient.",
   "homepage": "https://github.com/jyoushitou/NetWorkCommunication",
   "documentation": "https://github.com/jyoushitou/NetWorkCommunication#readme",
   "license": "MIT",
   "dependencies": [
-    "utils",
+    "jyoushitou-utils",
     "openssl",
     {
       "name": "vcpkg-cmake",

@@ -7,7 +7,6 @@
 // examples/Client/main.cpp
 #include "NetClient.h"
 #include "Utils.h"
-#include "Message.h"
 
 #include <boost/asio.hpp>
 
@@ -21,9 +20,9 @@
 #include <limits>
 
 /// @brief      服务ID的存放位置说明
-/// @details    serviceID 由 vcpkg 的 utils 包（Utils.dll）定义并导出：
+/// @details    serviceID 由 vcpkg 的 jyoushitou-utils 包（Utils.dll）定义并导出：
 ///             Utils.h 里声明为 `extern Utils_API std::atomic<ServiceID> serviceID;`，
-///             使用方只要在运行时赋值即可 —— 见 main() 里的 Utils::serviceID = RPCGateway。
+///             使用方只要在运行时赋值即可 —— 见 main() 里的 Utils::ServiceID::serviceID = Test。
 /// @warning    dllimport 的导出符号禁止在消费侧再给定义：写了会直接编译报错（C2491），
 ///             即便绕过也会与 Utils.dll 内的定义冲突（LNK2005）。
 ///             只有回到「源码内置 / 静态库」形态时才需要在程序里补这份定义。
@@ -72,7 +71,7 @@ std::atomic<bool> g_running{true};
 /// @note 在对应连接的 IO 线程内被调用，禁止长时间阻塞
 void HandleWork(unsigned long long msg_id, std::string msg)
 {
-    Utils::Out::outNetMsg(msg_id, "服务器发来的消息：" + msg);
+    Utils::Out::Release::outNetMsg(msg_id, "服务器发来的消息：" + msg);
 }
 
 /// @brief      创建连接
@@ -82,7 +81,7 @@ void HandleWork(unsigned long long msg_id, std::string msg)
 /// @note
 void CreateConnection(const Net::Client::HostPort& HP)
 {
-    Utils::Out::outMsg("正在连接 " + HP.host + ":" + HP.port);
+    Utils::Out::Release::outMsg("正在连接 " + HP.host + ":" + HP.port);
 
     // 先创建专属 io_context（生命周期必须长于 client，client 内部持有其引用）
     // 由全局容器持有：vector 重分配只移动 unique_ptr，不移动 io_context 本体，
@@ -120,15 +119,21 @@ int main()
     // 初始化控制台、日志目录、退出事件与信号处理（含 Ctrl+C / 关窗 / 系统关机）
     Utils::init();
 
-    // 设置当前服务ID（决定日志中的服务名）
-    Utils::serviceID = RPCGateway;
+    // 服务编号优先取 service.txt（init() 已自动加载）；读不到才回退到内置值
+    const auto serviceCfg = Utils::ServiceID::currentServiceConfig();
+    if (!serviceCfg.fromFile)
+    {
+        Utils::ServiceID::serviceID = Utils::ServiceID::Test;
+        Utils::Out::Release::outWarn("未从 service.txt 读到服务编号（" + serviceCfg.error + "），回退为 Test");
+    }
+    Utils::Out::Release::outMsg("服务编号：" + Utils::ServiceID::serviceName());
 
     // 注册优雅退出回调：收到退出信号时停止所有连接
     // 必须在创建连接前注册，且回调内遍历数组，故对后加入的连接同样生效
     Utils::Exit::registerStopCallback(
         []()
         {
-            Utils::Out::outMsg("正在关闭所有连接...");
+            Utils::Out::Release::outMsg("正在关闭所有连接...");
             std::lock_guard<std::mutex> lock(g_clientsMutex);
             for (auto& cp : clients)
             {
@@ -142,11 +147,11 @@ int main()
     // 退出流程启动时同步本地运行标志，语义与旧版 Utils::Exit::running 一致
     Utils::Exit::registerStopCallback([]() { g_running = false; });
 
-    Utils::Out::outMsg("请输入服务器地址与端口（例如：127.0.0.1 26990）");
+    Utils::Out::Release::outMsg("请输入服务器地址与端口（例如：127.0.0.1 26990）");
     Net::Client::HostPort HP;
     if (!(std::cin >> HP.host >> HP.port))
     {
-        Utils::Out::outErr("输入无效，客户端退出");
+        Utils::Out::Release::outErr("输入无效，客户端退出");
         return -1;
     }
     // 丢弃读取 host/port 后残留的换行符，供后面 getline 使用
@@ -155,7 +160,7 @@ int main()
     // 建立连接（内部异步发起 Connect，必须在 IO 线程启动前完成）
     CreateConnection(HP);
 
-    Utils::Out::outMsg("客户端运行中，输入消息回车发送（输入 quit 或按 Ctrl+C 退出）");
+    Utils::Out::Release::outMsg("客户端运行中，输入消息回车发送（输入 quit 或按 Ctrl+C 退出）");
 
     // 输入线程：阻塞读控制台，读到一行就发给服务器
     // 说明：本线程可能长期阻塞在 getline 上（Ctrl+C 无法唤醒它），
@@ -189,22 +194,22 @@ int main()
 
                 if (!client)
                 {
-                    Utils::Out::outErr("连接尚未建立，消息未发送");
+                    Utils::Out::Release::outErr("连接尚未建立，消息未发送");
                     continue;
                 }
 
                 // 自增消息ID，保证同一条消息的ID唯一
                 unsigned long long msg_id = ++g_msg_id;
 
-                // toSend 不再抛异常：返回 false 表示消息非法（空 / 超过 MAX_LENGTH）；
+                // toSend 不再抛异常：返回 Utils::ReturnCode::InvalidParam 表示消息非法（空 / 超过 MAX_LENGTH）；
                 // 发送队列积压超限会在 IO 线程内丢弃并记日志
-                if (client->toSend(msg_id, line))
+                if (client->toSend(msg_id, line) == Utils::ReturnCode::Success)
                 {
-                    Utils::Out::outNetMsg(msg_id, "已发送：" + line);
+                    Utils::Out::Release::outNetMsg(msg_id, "已发送：" + line);
                 }
                 else
                 {
-                    Utils::Out::outErr("消息为空或超过长度上限，未发送");
+                    Utils::Out::Release::outErr("消息为空或超过长度上限，未发送");
                 }
             }
 
@@ -216,7 +221,7 @@ int main()
     // 主线程阻塞等待退出信号（由 Utils::Exit 统一处理 Ctrl+C / 关窗 / 全部连接关闭）
     Utils::Exit::waitExit();
 
-    Utils::Out::outMsg("收到退出信号，正在关闭所有连接...");
+    Utils::Out::Release::outMsg("收到退出信号，正在关闭所有连接...");
 
     // 请求各连接优雅关闭（stop 内部会 post 关闭请求），并回收各 IO 线程
     {
@@ -243,6 +248,6 @@ int main()
     // 输入线程是 detach 的，可能还阻塞在 getline 上；销毁容器会让它访问已释放的内存。
     // 进程即将结束，交给静态析构回收即可（g_ios 先声明 → 后析构，保证 io_context 比 client 活得久）。
 
-    Utils::Out::outMsg("客户端已退出");
+    Utils::Out::Release::outMsg("客户端已退出");
     return 0;
 }

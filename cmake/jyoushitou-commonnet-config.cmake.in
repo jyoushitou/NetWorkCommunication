@@ -1,0 +1,51 @@
+@PACKAGE_INIT@  # 由 configure_package_config_file() 展开：生成 PACKAGE_PREFIX_DIR 变量与 set_and_check / check_required_components 两个宏
+
+include(CMakeFindDependencyMacro)  # 引入 find_dependency 宏：它比 find_package 多一层语义——找不到就把本包的 <pkg>_FOUND 置为假并立即返回，不会把下游 configure 直接打断
+
+# CMake 4.x 已移除 FindBoost 模块：下游查找 Boost 必须走 CONFIG 模式
+# （本项目统一使用 vcpkg 提供的 BoostConfig.cmake），并显式采用 NEW 行为
+if(POLICY CMP0167)  # 仅当下游 CMake 认识这条策略时才设置
+    cmake_policy(SET CMP0167 NEW)  # NEW：强制 Boost 走 CONFIG 模式，避免下游回退到已删除的 FindBoost 模块
+endif()  # 策略设置结束
+
+find_dependency(Boost CONFIG COMPONENTS system)  # 递归查找 Boost：下游找到 jyoushitou-commonnet 的同时就得到 Boost::system（asio 是纯头文件，无需组件名）
+
+# HTTP 服务端库（jyoushitou::Net::HttpServer）的额外依赖：只有该库被构建并安装时，
+# 导出目标 jyoushitou::Net::HttpServer 的接口上才会出现 Boost::beast / Boost::json。
+# 若不在这里找回，下游 include(jyoushitou-commonnet-targets.cmake) 会因这些目标不存在而在
+# generate 阶段报错。开关值由 CMakeLists.txt 在配置期替换进来。
+if(@COMMONNET_HTTP_SERVER_ENABLED@)  # @VAR@ 由 configure_package_config_file 替换为 TRUE / FALSE
+    find_dependency(Boost CONFIG COMPONENTS beast json)
+
+    # 系统 Boost（apt）只导出"编译过的组件"，beast / json 是纯头文件库，
+    # 没有 Boost::beast / Boost::json 目标 → 下游 include 导出目标时会报
+    # "target was not found"。这里按需补 INTERFACE 目标，只下发包含目录。
+    if(NOT DEFINED Boost_INCLUDE_DIRS AND TARGET Boost::system)
+        get_target_property(Boost_INCLUDE_DIRS Boost::system INTERFACE_INCLUDE_DIRECTORIES)
+    endif()
+    if(NOT DEFINED Boost_INCLUDE_DIRS)
+        set(Boost_INCLUDE_DIRS "/usr/include")
+    endif()
+    foreach(_commonnet_boost_header_only IN ITEMS beast json)
+        if(NOT TARGET Boost::${_commonnet_boost_header_only})
+            add_library(Boost::${_commonnet_boost_header_only} INTERFACE IMPORTED)
+            target_include_directories(Boost::${_commonnet_boost_header_only}
+                INTERFACE ${Boost_INCLUDE_DIRS})
+        endif()
+    endforeach()
+    unset(_commonnet_boost_header_only)  # HTTP 报文解析与 JSON 解析（纯头文件导入目标）
+endif()  # HTTP 服务端库依赖结束
+
+# 出站 HTTP 客户端（jyoushitou::Net::HttpClient）链接 OpenSSL：https 的 TLS 由它提供。
+# 只有该库被构建并安装时才需要，开关值由 CMakeLists.txt 在配置期替换进来。
+if(@COMMONNET_HTTP_CLIENT_ENABLED@)
+    find_dependency(OpenSSL)  # 找不到 OpenSSL 时，导出的 jyoushitou::Net::HttpClient 会因缺依赖而链接失败
+endif()  # 出站客户端依赖结束
+
+# Utils（本工程的前置依赖库）由 vcpkg 的 jyoushitou-utils 端口提供，导入目标 jyoushitou::Utils；
+# jyoushitou::Utils / jyoushitou::Net::* 的接口上带着它，故必须一并找回
+find_dependency(jyoushitou-utils CONFIG)  # 递归查找 vcpkg 的 jyoushitou-utils 包：缺了它，导出的 jyoushitou::Utils 会因 jyoushitou::Utils 未定义而导致下游 configure 失败
+
+include("${CMAKE_CURRENT_LIST_DIR}/jyoushitou-commonnet-targets.cmake")  # 载入导出目标（jyoushitou::Net::Core / Server / Client，构建了 HTTP 服务端库时还有 HttpServer）；必须放在上面所有 find_dependency 之后
+
+check_required_components(jyoushitou-commonnet)  # 校验下游 COMPONENTS 请求：本包无可选组件，一旦请求组件就把 jyoushitou-commonnet_FOUND 置为假

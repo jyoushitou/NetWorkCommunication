@@ -24,16 +24,16 @@
 - 跨平台字节序转换（自定义 `htonll` / `ntohll`，兼容 Windows / Linux）
 - 发送队列自动串行化，`sending` 标志避免并发写 socket；`stopToClose()` 会先发完队列再关闭（优雅关闭），`errToClose()` 则直接清空队列立即关闭
 - 独立的发送/接收缓冲区类（`MsgNode` / `RecvNode` / `SendNode`）
-- 连接基类 `Net::Connection`（继承 `enable_shared_from_this`），封装 `readHead` / `readBody` / `doSend` / `send` / `toSend` / `stopToClose` / `errToClose` / `offNoDelay`（内部经 `connectionClose` → `continueClose` → `socketClose` 完成关闭），`toSend` 对空消息 / 超长消息返回 `false`（不再抛异常）
+- 连接基类 `Net::Connection`（继承 `enable_shared_from_this`），封装 `readHead` / `readBody` / `doSend` / `send` / `toSend` / `stopToClose` / `errToClose` / `offNoDelay`（内部经 `connectionClose` → `continueClose` → `socketClose` 完成关闭），`toSend` 返回 `Utils::ReturnCode`：成功 `Success`，空消息 / 超长返回 `InvalidParam`（不再抛异常）
 - 服务端 `Net::Server::Server`：`start()` 打开监听器并启动失效会话监控线程，`stop()` 幂等优雅退出（可重复调用；`stop()` 之后还能再次 `start()` 重新监听）；`stop()` **第一次调用就真正关闭**（关 acceptor + 关会话），析构阶段也会同步收尾
-- 服务端会话 `Net::Server::Session`：回调式业务处理（`HandleFunction` 签名为 `void(const std::shared_ptr<Session>&, const unsigned long long&, const std::string&)`，回调内调用 `session->reply(msg_id, msg)` 回复；`reply` 返回 `bool`，超长/空消息返回 `false`），空闲超时自动断开（默认 60s），优雅关闭超过 30s 宽限期后强制断开，收到关闭命令 `"EXIT"`（`kCloseCommand`）即关闭会话
+- 服务端会话 `Net::Server::Session`：回调式业务处理（`HandleFunction` 签名为 `void(const std::shared_ptr<Session>&, const unsigned long long&, const std::string&)`，回调内调用 `session->reply(msg_id, msg)` 回复；`reply` 返回 `Utils::ReturnCode`，成功 `Success`、超长/空消息返回 `InvalidParam`），空闲超时自动断开（默认 60s），优雅关闭超过 30s 宽限期后强制断开，收到关闭命令 `"EXIT"`（`kCloseCommand`）即关闭会话
 - 服务端支持**最大并发连接数**（`maxConnections`，默认 1024，达到上限直接拒绝新连接）与**保留消息 ID**（0 = 连接测试、1 = 空闲超时提醒、2 = 忙超时提醒，业务建议从 1000 起）
 - 客户端 `Net::Client::Client`：`Connect()` 异步解析并连接（`resolver` 为成员保证生命周期），连接成功后 `start()` 先发送 ID 为 `Net::kConnCheckMsgId`（0）的 `"check connection"` 测试消息再开始读；`toSend` / `stop` 均线程安全
 - 客户端支持独立的关闭回调 `Net::Client::CloseFunction`（`std::function<void(const boost::system::error_code)>`），解析 / 连接失败或出错时通知业务侧，内部 `closeNotifiedByUser` 保证最多回调一次
 - 客户端支持多连接并行：每连接独立 `io_context` + 独立 `io_thread`；同一个 `io_context` 只允许由一个线程 `run()`，须先 `Connect()` 再启动 IO 线程（示例中共享的 `clients` 容器由互斥量保护）
 - **HTTP 服务端 `Net::Server::HttpServer`**（基于 Boost.Beast，另需 `boost-beast` / `boost-json`）：`HttpSession` 继承 TCP 的 `Session`，两段式读请求（头 → body，按 `parser->is_done()` 判断，chunked 也正确）、keep-alive 复用、一条请求只回一个响应、请求号配对防止迟到回包串到下一条请求；`httpReplay(body, status)` 同步回包、`httpAsyncReplay(seq, body, status)` 线程安全异步回包，空闲超时回 408、忙超时回 503
 - **HTTP 客户端 `Net::Client::Http`**（出站，另需 `openssl`）：`HttpClient::Send` 同步发起请求，支持 `http` / `https`（TLS 由 OpenSSL 提供）、自定义头与 body、超时、`verifyPeer` 与 `caFile`；用于回调 Cloudflare siteverify、调内部微服务这类出站场景
-- `Common` / `Utils` / `Net` 分层命名，构建期别名与安装后导出名一致，支持 `find_package(CommonNet)` 复用
+- `Common` / `Utils` / `Net` 分层命名，构建期别名与安装后导出名一致，支持 `find_package(jyoushitou-commonnet)` 复用
 - 强制 x64 构建兜底校验（避免与 vcpkg x64 依赖混编报 `LNK1112`）
 
 ## 环境依赖
@@ -45,9 +45,9 @@
 - **OpenSSL**（仅出站 HTTP 客户端 `CommonNetHttpClient` 需要，用于 https 的 TLS）
   - 安装：`vcpkg install openssl`
   - 不做出站请求时可以用 `-DCOMMONNET_BUILD_HTTP_CLIENT=OFF` 整个关掉，省去该依赖
-- **Utils**：本工程的前置依赖库（日志 `Utils::Out` / 时间 `Utils::Time` / 优雅退出 `Utils::Exit`），由本机 vcpkg 的 **`utils` 端口**提供
-  - 安装：`vcpkg install utils`
-  - CMake 侧通过 `find_package(Utils CONFIG REQUIRED)` 引入导入目标 `Utils::Utils`
+- **Utils**：本工程的前置依赖库（日志 `Utils::Out` / 时间 `Utils::Time` / 退出 `Utils::Exit`），由本机 vcpkg 的 **`jyoushitou-utils` 端口**提供（3.0.2；目标名 `jyoushitou::Utils`，模块拆成 Out / File / ServiceID / Time 等）
+  - 安装：`vcpkg install jyoushitou-utils`
+  - CMake 侧通过 `find_package(jyoushitou-utils CONFIG REQUIRED)` 引入导入目标 `jyoushitou::Utils`
   - `Utils.h`、`Message.h`、`UtilsExport.h` 均随该包提供（**不在本仓库中**）
   - 默认三元组 `x64-windows` 下它是动态库（`Utils.dll` + 导入库 `Utils.lib`），
     构建时 vcpkg 会自动把 `Utils.dll` 复制到可执行文件旁（applocal），无需手工部署；
@@ -60,14 +60,27 @@
 NetWorkCommunication/
 ├── connon/                      # 公共网络库核心代码（提交）
 │   ├── include/
-│   │   └── NetConnection.h      # 连接基类、MsgNode/RecvNode/SendNode、协议常量声明
+│   │   ├── NetProtocol.h        # 协议常量（头部长度 / 单条消息上限 / 无效 ID）
+│   │   ├── MsgNode.h            # MsgNode / RecvNode / SendNode 声明
+│   │   ├── NetConnection.h      # 连接基类 Connection 声明
+│   │   └── NetMsgId.h           # 保留消息 ID（0 退出 / 1–999 特殊 / 1000 起业务）
 │   └── source/
+│       ├── MsgNode.cpp          # 消息节点家族实现
 │       └── NetConnection.cpp    # 异步收发、字节序转换、消息解析、发送队列实现
 ├── Server/                      # 服务端库源码（提交）
 │   ├── include/
-│   │   └── NetServer.h          # Session / Server 声明
+│   │   ├── NetSession.h         # Session 声明（含 HandleFunction）
+│   │   └── NetServer.h          # Server 声明
 │   └── source/
+│       ├── NetSession.cpp       # 会话：业务回调、回包、关闭
 │       └── NetServer.cpp        # accept、会话管理、监控线程、超时清理
+├── ServerConn/                  # Server 公共函数（提交；Server 与 HttpServer 共用）
+│   ├── include/
+│   │   ├── NetServerIO.h        # CreateIO() / IORunner
+│   │   └── ServerFactory.h      # CreateServer()
+│   └── source/
+│       ├── NetServerIO.cpp      # 创建 io_context、独立 IO 线程与异常捕获
+│       └── ServerFactory.cpp    # CreateServer：传入回调、返回创建好的 Server
 ├── Client/                      # 客户端库源码（提交）
 │   ├── include/
 │   │   └── NetClient.h          # Client 声明
@@ -75,9 +88,14 @@ NetWorkCommunication/
 │       └── NetClient.cpp        # 异步连接（成员 resolver）、消息回调、stop
 ├── HttpServer/                  # HTTP 服务端库源码（提交，基于 Boost.Beast）
 │   ├── include/
-│   │   └── NetHttpServer.h      # HttpSession / HttpServer 声明
+│   │   ├── HttpTypes.h          # ResponseHeaders / Url / HttpHandleFunction
+│   │   ├── HttpSession.h        # HttpSession 声明
+│   │   ├── HttpServer.h         # HttpServer 声明
+│   │   ├── HttpUtil.h           # 内部辅助（ErrorBody 等，不对外安装）
+│   │   └── NetHttpServer.h      # 聚合头：一次引入 HttpTypes / HttpSession / HttpServer
 │   └── source/
-│       └── NetHttpServer.cpp    # 请求解析、keep-alive、同步/异步回包、HTTP 巡检线程
+│       ├── HttpSession.cpp      # 请求解析、keep-alive、同步/异步回包
+│       └── HttpServer.cpp       # HTTP acceptor、会话管理与巡检线程
 ├── HttpClient/                  # 出站 HTTP 客户端库源码（提交，基于 Boost.Beast + OpenSSL）
 │   ├── include/
 │   │   └── NetHttpClient.h      # HttpClient / Request / Response 声明
@@ -92,7 +110,7 @@ NetWorkCommunication/
 │   └── Httpserver/
 │       └── main.cpp             # HTTP 服务端示例，演示同步回包与异步回包（/slow）
 ├── cmake/
-│   └── CommonNetConfig.cmake.in # 安装包配置模板（find_package(CommonNet) 用）（提交）
+│   └── jyoushitou-commonnet-config.cmake.in # 安装包配置模板（find_package(jyoushitou-commonnet) 用）（提交）
 ├── ports/
 │   └── commonnet/               # vcpkg 端口（上位工程用 vcpkg 安装本库）（提交）
 │       ├── vcpkg.json           # 端口清单：包名 commonnet、版本、依赖
@@ -102,16 +120,16 @@ NetWorkCommunication/
 ├── lib/                         # 预留目录：本地第三方二进制/依赖，不提交（当前构建不使用）
 ├── build/                       # 构建产物目录（cmake -B build），不提交，已由 .gitignore 忽略
 ├── out/                         # IDE（VS/CMake 集成）输出目录，不提交，已由 .gitignore 忽略
-├── CMakeLists.txt               # 根构建入口：统一生成 CommonUtils/CommonNetCore/CommonNetServer/CommonNetClient（提交）
+├── CMakeLists.txt               # 根构建入口：统一生成 CommonNetCore/CommonNetServer/CommonNetClient/CommonNetHttpServer/CommonNetHttpClient（提交）
 ├── .clang-format                # 统一代码格式约定（提交）
 ├── .gitignore                   # 忽略 build/out/lib/install/*.lib/*.exe 等产物（提交）
 ├── LICENSE
 └── README.md
 ```
 
-> **提交约定**：`connon/`、`Server/`、`Client/`、`HttpServer/`、`examples/`、`cmake/`、`ports/`、`CMakeLists.txt`、`README.md`、`LICENSE`、`.gitignore` 为源码与构建脚本，需要提交；`build/`、`out/`、`lib/`（本地第三方二进制，当前构建已不再使用）、`install/`、以及 `*.lib/*.exe/*.pdb` 等编译产物仅本地保留，不提交；Utils 依赖由 vcpkg 的 `utils` 包提供，无需入库。
+> **提交约定**：`connon/`、`Server/`、`Client/`、`HttpServer/`、`examples/`、`cmake/`、`ports/`、`CMakeLists.txt`、`README.md`、`LICENSE`、`.gitignore` 为源码与构建脚本，需要提交；`build/`、`out/`、`lib/`（本地第三方二进制，当前构建已不再使用）、`install/`、以及 `*.lib/*.exe/*.pdb` 等编译产物仅本地保留，不提交；Utils 依赖由 vcpkg 的 jyoushitou-utils 包提供，无需入库。
 >
-> 注意：`Message.h`、`Utils.h` 属于 vcpkg 的 `utils` 包，**不位于 `connon/`**，工程通过 `Utils::Utils` 导入目标获取其包含目录。
+> 注意：`Message.h`、`Utils.h` 属于 vcpkg 的 jyoushitou-utils 包，**不位于 `connon/`**，工程通过 `jyoushitou::Utils` 导入目标获取其包含目录。
 
 ## 消息协议
 
@@ -131,7 +149,7 @@ NetWorkCommunication/
 
 ```bash
 # Utils 是本工程的前置依赖库，Boost 提供 asio 头文件与 system 组件
-vcpkg install utils boost-asio boost-system boost-beast boost-json openssl
+vcpkg install jyoushitou-utils boost-asio boost-system boost-beast boost-json openssl
 ```
 
 ### 设置 vcpkg 工具链（CMakeLists 自动检测）
@@ -162,18 +180,17 @@ cmake --build build --config Debug
 
 | 目标                | 类型       | 说明                                                                                        |
 | ------------------- | ---------- | ------------------------------------------------------------------------------------------- |
-| `CommonUtils`       | INTERFACE  | 前置依赖库 Utils 的转发目标，实际链接 vcpkg 的 `Utils::Utils`（日志 / 时间 / 优雅退出工具） |
-| `CommonNetCore`     | 静态库     | 协议 / 连接核心（`connon/source/NetConnection.cpp`），链接 `CommonUtils`                    |
-| `CommonNetServer`   | 静态库     | 服务端（`Server/source/NetServer.cpp`），链接 `CommonNetCore`                               |
+| `CommonNetCore`     | 静态库     | 协议 / 连接核心（`connon/source/NetConnection.cpp`），链接 `jyoushitou::Utils`               |
+| `CommonNetServer`   | 静态库     | 服务端（`Server/source/NetServer.cpp` + `NetSession.cpp` + `ServerConn/source/NetServerIO.cpp` + `ServerFactory.cpp`），链接 `CommonNetCore` |
 | `CommonNetClient`   | 静态库     | 客户端（`Client/source/NetClient.cpp`），链接 `CommonNetCore`                               |
-| `CommonNetHttpServer` | 静态库   | HTTP 服务端（`HttpServer/source/NetHttpServer.cpp`），链接 `CommonNetServer` + `Boost::beast` / `Boost::json`（`-DCOMMONNET_BUILD_HTTP_SERVER=OFF` 可关闭） |
+| `CommonNetHttpServer` | 静态库   | HTTP 服务端（`HttpServer/source/HttpServer.cpp` + `HttpSession.cpp`），链接 `CommonNetServer` + `Boost::beast` / `Boost::json`（`-DCOMMONNET_BUILD_HTTP_SERVER=OFF` 可关闭） |
 | `CommonNetHttpClient` | 静态库   | 出站 HTTP 客户端（`HttpClient/source/NetHttpClient.cpp`），链接 `CommonNetCore` + `OpenSSL::SSL` / `OpenSSL::Crypto`（`-DCOMMONNET_BUILD_HTTP_CLIENT=OFF` 可关闭并省掉 OpenSSL） |
 | `Server` / `Client` / `HttpServer` | 可执行文件 | 示例程序，位于构建目录 `examples/` 下（`-DCOMMONNET_BUILD_EXAMPLES=OFF` 可关闭） |
 
 > **命名层级**：`Common`(大功能) → `Utils` / `Net`(小功能) → `Core` / `Server` / `Client`(具体库)。
-> **CMake 别名**（构建期别名与安装后导出名一致）：`Common::Utils`、`Common::Net::Core`、`Common::Net::Server`、`Common::Net::Client`、`Common::Net::HttpServer`、`Common::Net::HttpClient`。
-> **依赖链**：`CommonUtils` ← `CommonNetCore` ←（`CommonNetServer` / `CommonNetClient`）。
-> `CommonUtils` 本身不含实现，只是把 vcpkg 的 `Utils::Utils` 转发出去；
+> **CMake 别名**（构建期别名与安装后导出名一致）：`jyoushitou::Net::Core`、`jyoushitou::Net::Server`、`jyoushitou::Net::Client`、`jyoushitou::Net::HttpServer`、`jyoushitou::Net::HttpClient`。
+> **依赖链**：`jyoushitou::Utils` ← `CommonNetCore` ←（`CommonNetServer` / `CommonNetClient`）。
+> Utils 直接以官方导入目标 `jyoushitou::Utils` 参与链接（不再包一层转发目标）；
 > 因此 `Utils.h` / `Message.h` / `UtilsExport.h`、`Utils_STATIC_DEFINE`、`Threads::Threads`
 > 全部由该导入目标按构建形态自动下发，工程里不再手工维护任何 Utils 宏与库路径。
 
@@ -187,30 +204,30 @@ cmake --build build --config Debug
 
 #### 方式一：vcpkg 端口（推荐给上位工程）
 
-本仓库内置 vcpkg 端口（`ports/commonnet/`），装好之后上位工程不必再关心头文件路径与库搜索路径：
+本仓库内置 vcpkg 端口（`ports/jyoushitou-commonnet/`），装好之后上位工程不必再关心头文件路径与库搜索路径：
 
 ```powershell
 # 开发方式（端口就在源码仓库里）：直接拿当前工作区当源码，改完重装即生效，免 push 免联网。
-# 注意两个 --overlay-ports 都要给：commonnet 依赖 utils，而 utils 的端口在 Utils 仓库里，
-# 只指 Net 的 ports 会让 vcpkg 报 "Could not find a port named 'utils'"。
-vcpkg install commonnet:x64-windows `
+# 注意两个 --overlay-ports 都要给：commonnet 依赖 jyoushitou-utils，而它的端口在 Utils 仓库里，
+# 只指 Net 的 ports 会让 vcpkg 报 "Could not find a port named 'jyoushitou-utils'"。
+vcpkg install jyoushitou-commonnet:x64-windows `
     --overlay-ports=D:\WebService_Project\Common_CPP\Net\ports `
     --overlay-ports=D:\WebService_Project\Common_CPP\Utils\ports
 
 # 改了 Net 源码之后必须重装，且 --no-binarycaching 不能省（否则 vcpkg 认为「已装好」直接跳过）
-vcpkg remove commonnet:x64-windows
-vcpkg install commonnet:x64-windows --no-binarycaching `
+vcpkg remove jyoushitou-commonnet:x64-windows
+vcpkg install jyoushitou-commonnet:x64-windows --no-binarycaching `
     --overlay-ports=D:\WebService_Project\Common_CPP\Net\ports `
     --overlay-ports=D:\WebService_Project\Common_CPP\Utils\ports
 ```
 
 > 不想每次都打两个 `--overlay-ports`，可以在工程里放一个 `vcpkg-configuration.json`，
-> 把两个目录写进 `"overlay-ports": [...]`，之后命令只留 `vcpkg install commonnet:x64-windows`。
+> 把两个目录写进 `"overlay-ports": [...]`，之后命令只留 `vcpkg install jyoushitou-commonnet:x64-windows`。
 
 > **前提：Boost 已由 vcpkg 装好**（本机为 1.90.0，无需再动）：
 > `vcpkg install boost-asio:x64-windows boost-system:x64-windows boost-beast:x64-windows boost-json:x64-windows openssl:x64-windows`
 >
-> `ports/commonnet/vcpkg.json` **故意没有声明** boost 依赖：一旦声明，vcpkg 会按端口树的版本
+> `ports/jyoushitou-commonnet/vcpkg.json` **故意没有声明** boost 依赖：一旦声明，vcpkg 会按端口树的版本
 > （当前 1.92.0）把整棵 Boost 重装一遍，而本机访问 GitHub 超时，`boost-cmake` 下载三次失败后直接
 > `BUILD_FAILED`。所以装之前先 `--dry-run` 确认计划里**只有 commonnet**（外加两个无源码的
 > `vcpkg-cmake` / `vcpkg-cmake-config`，它们不联网）。换到能联网的机器、或想让端口元数据自洽时，
@@ -219,18 +236,18 @@ vcpkg install commonnet:x64-windows --no-binarycaching `
 上位工程只要两行：
 
 ```cmake
-find_package(CommonNet CONFIG REQUIRED)
-target_link_libraries(你的目标 PRIVATE Common::Net::Server Common::Net::Client)
+find_package(jyoushitou-commonnet CONFIG REQUIRED)
+target_link_libraries(你的目标 PRIVATE jyoushitou::Net::Server jyoushitou::Net::Client)
 ```
 
 配置时带上 vcpkg 工具链即可，**不需要**再传 `CMAKE_PREFIX_PATH`：包落在
-`<vcpkg>/installed/x64-windows/share/commonnet/`，vcpkg 工具链会自动把它加进搜索路径。
+`<vcpkg>/installed/x64-windows/share/jyoushitou-commonnet/`，vcpkg 工具链会自动把它加进搜索路径。
 
 > 端口只产出**静态库**（端口内把 `VCPKG_LIBRARY_LINKAGE` 钉成 static）：Net 的公开头文件没有导出宏，
 > 动态化会编出导出表为空的 DLL，连导入库都生成不出来，下游表现为 `LNK1104` / `LNK2019`。
 > 注意不能用 `-DBUILD_SHARED_LIBS=OFF` 硬传 —— `vcpkg_cmake_configure` 会按三元组再追加一次 `ON`，
 > 而且排在端口 `OPTIONS` 之后，硬传的 `OFF` 会被覆盖。
-> 运行时是否需要 `Utils.dll` 取决于 `utils` 包的三元组：`x64-windows` 需要（用 CMake + vcpkg
+> 运行时是否需要 `Utils.dll` 取决于 `jyoushitou-utils` 包的三元组：`x64-windows` 需要（用 CMake + vcpkg
 > 工具链时 applocal 会自动拷贝），`x64-windows-static` 则全静态。
 
 #### 方式二：直接 cmake install
@@ -246,8 +263,8 @@ cmake --install build --config Release
 安装后在别的工程里引用（这时要自己给出 `CMAKE_PREFIX_PATH`）：
 
 ```cmake
-find_package(CommonNet CONFIG REQUIRED)
-target_link_libraries(你的目标 PRIVATE Common::Net::Core)
+find_package(jyoushitou-commonnet CONFIG REQUIRED)
+target_link_libraries(你的目标 PRIVATE jyoushitou::Net::Core)
 ```
 
 ```powershell
@@ -256,10 +273,10 @@ cmake -B build `
     -DCMAKE_PREFIX_PATH=<安装目录>
 ```
 
-> 两种方式都**不把 Utils / Boost 打进包里**：`CommonNetConfig.cmake` 会自行
-> `find_dependency(Boost CONFIG COMPONENTS system)` 与 **`find_dependency(Utils CONFIG)`**，
+> 两种方式都**不把 Utils / Boost 打进包里**：`jyoushitou-commonnet-config.cmake` 会自行
+> `find_dependency(Boost CONFIG COMPONENTS system)` 与 **`find_dependency(jyoushitou-utils CONFIG)`**，
 > 到 vcpkg 里把两者找回来。所以下游**也必须**用 vcpkg 工具链配置。
-> 安装目录里只有 CommonNet 自己的四个静态库与四个公开头文件。
+> 安装目录里只有 jyoushitou-commonnet 自己的四个静态库与四个公开头文件。
 
 ### 运行
 
@@ -302,29 +319,26 @@ curl http://127.0.0.1:27080/slow      # 异步回包：约 500ms 后返回
 
 ```cpp
 #include "NetServer.h"
+#include "NetServerIO.h"   // IORunner
+#include "ServerFactory.h" // CreateServer
 #include "Utils.h"
-
-boost::asio::io_context io;
-boost::asio::ip::tcp::endpoint ep(boost::asio::ip::tcp::v4(), 26990);
 
 // 业务回调：参数为（会话, 消息ID, 消息体），无返回值；回复需显式调用 session->reply
 auto handler = std::make_shared<Net::Server::HandleFunction>(
     [](const std::shared_ptr<Net::Server::Session>& session, const unsigned long long& msg_id,
            const std::string& msg)
         {
-            Utils::Out::outMsg("收到客户端消息: " + msg);
+            Utils::Out::Release::outMsg("收到客户端消息: " + msg);
             // TODO: 在这里编写你的业务处理逻辑
             // 用收到的同一 msg_id 回复，便于客户端追踪链路（库不会自动回包）
             session->reply(msg_id, "服务器已经收到消息");
         });
 
-// 创建服务器：Server(io, ep, HF,
-//                     timeOut=60,        // 会话空闲超时（秒）
-//                     checkTime=60,      // 巡检周期（秒）
-//                     maxSendBufLen=10MB,// 单会话发送队列积压上限
-//                     sessionTimeOut=60, // 忙超时（供派生类使用）
-//                     maxConnections=1024) // 最大并发连接数，<=0 表示不限制
-auto server = std::make_shared<Net::Server::Server>(io, ep, handler, 60, 60, 1024 * 1024 * 100);
+// 创建服务器：传入回调与端口号，返回创建好的 Server 对象（只返回它）。
+// io_context 与监听端点（0.0.0.0:port）都由 CreateServer 内部构造并交给 Server 持有，
+// 需要时用 server->io() 取回。其余参数与 Server 构造相同：
+//   timeOut=60, checkTime=60, maxSendBufLen=10MB, sessionTimeOut=60, maxConnections=1024
+auto server = Net::Server::CreateServer(handler, 26990, 60, 60, 1024 * 1024 * 100);
 
 // 注册优雅退出回调（Ctrl+C / 关窗时由 Utils::Exit 触发）
 // 用 weak_ptr 捕获：全局回调表没有反注册接口，按值捕获 shared_ptr 会让 Server 活过 main，
@@ -350,19 +364,24 @@ catch (const std::exception& e)
     return -1;
 }
 
-// 网络线程
-std::thread io_thread([&io] { io.run(); });
+// 网络线程：IORunner 在独立线程里 run(io)，异常会被捕获并打日志；
+// 析构时自动 stop + join，也可以显式 stop() / join()
+Net::Server::IORunner ioRunner(server->io());
 
 // 主线程阻塞等待退出信号
 Utils::Exit::waitExit();
 
 // 停止服务器（幂等；内部会关闭监听器与全部会话）
 server->stop();
-io_thread.join();
+ioRunner.join();
 
 // 让 Server 先于 io_context 析构
 server.reset();
 ```
+
+> `ServerConn/include/NetServerIO.h`（安装后位于 `include/jyoushitou/commonnet/serverconn/`，包含目录由 `jyoushitou::Net::Server` 自动下发）提供两个东西：`Net::Server::CreateIO()` 返回 `std::shared_ptr<boost::asio::io_context>`；`Net::Server::IORunner` 把「独立线程 + `io.run()` + 异常捕获 + stop/join」收在一起。注意 `IORunner` 构造后线程立即启动，调用前必须保证 `io` 里已有挂起任务（通常就是先 `server->start()`）。
+>
+> `ServerConn/include/ServerFactory.h` 提供 `Net::Server::CreateServer`：`CreateServer(回调, 端口, ...)` 传入业务回调与端口号；`CreateServer(回调, ep, ...)` 是重载，可直接传监听端点（自定义监听地址 / IPv6）。两者都返回创建好的 `std::shared_ptr<Net::Server::Server>`，`io_context` 在工厂内部创建并把所有权交给 Server（端口重载的监听端点就是 `0.0.0.0:port`）。`Server(io_context&, ...)` 旧构造仍然可用（非拥有别名，调用方须保证 io 活得比 Server 久）；`Server(shared_ptr<io_context>, ...)` 为持有所有权的构造。
 
 ### 客户端
 
@@ -397,9 +416,9 @@ client->Connect();
 std::thread io_thread([&io] { io.run(); });
 
 // 发送消息（显式指定消息 ID，线程安全，内部 post 到 IO 线程）
-// toSend 返回 bool：false 表示消息非法（空 / 超过 MAX_LENGTH）；
+// toSend 返回 Utils::ReturnCode：InvalidParam 表示消息非法（空 / 超过 MAX_LENGTH）；
 // 发送队列积压超限会在 IO 线程内丢弃并记日志，不会再抛异常
-if (!client->toSend(1, "hello server"))
+if (client->toSend(1, "hello server") != Utils::ReturnCode::Success)
 {
     Utils::Out::outErr("消息为空或超过长度上限，未发送");
 }
@@ -490,7 +509,7 @@ ioThread.join();
 
 要点：
 
-- **一条请求只回一次包**：`httpReplay` / `httpAsyncReplay` 内部有一次性守卫，重复回包会被丢弃并记日志。
+- **一条请求只回一次包**：`httpReplay` / `httpAsyncReplay` 内部有一次性守卫，重复回包会被丢弃并记日志。`httpReplay` 返回 `Utils::ReturnCode`：成功 `Success`、会话关闭中 `Inactive`、重复回包 `AlreadyExists`。
 - **异步回包要带 `seq`**：`httpAsyncReplay(url.seq, body, st)` 会校验请求号，避免"迟到的回包"被当成下一条请求的响应；
   单参数版本 `httpAsyncReplay(body)` 走"当前请求"，只适合在回调内立即调用。
 - **上限**：请求头默认 8KB（`maxHttpHeaderLen`）、请求体默认 10MB（`maxHttpSendBufLen`）、最大并发连接数默认 1024（`maxConnections`）。
@@ -523,11 +542,11 @@ if (ec)
 }
 else
 {
-    Utils::Out::outMsg("status=" + std::to_string(res.status) + " body=" + res.body);
+    Utils::Out::Release::outMsg("status=" + std::to_string(res.status) + " body=" + res.body);
 }
 ```
 
-链接：`target_link_libraries(你的目标 PRIVATE Common::Net::HttpClient)`。
+链接：`target_link_libraries(你的目标 PRIVATE jyoushitou::Net::HttpClient)`。
 
 要点：
 
@@ -541,17 +560,17 @@ else
 
 本库只负责「消息怎么传」，不关心「消息传什么」。业务模块复用这套通讯架构时，主要关注三件事：**服务 ID、业务处理回调、消息 ID 约定**。
 
-### 1. 服务 ID（来自 vcpkg 的 utils 包）
+### 1. 服务 ID（来自 vcpkg 的 jyoushitou-utils 包）
 
-服务 ID 类型为 `ServiceID`，全局变量 `Utils::serviceID` 由 `Utils.dll` 导出（`extern Utils_API std::atomic<ServiceID> serviceID;`）。
+服务 ID 类型为 `Utils::ServiceID::Id`，全局变量 `Utils::ServiceID::serviceID` 由 `Utils.dll` 导出（消费侧只赋值、不要再定义）。
 使用方只需在运行时赋值，决定日志中的服务名：
 
 ```cpp
 // examples/Server/main.cpp
-Utils::serviceID = RPCGateway;   // 直接赋值，禁止在消费侧再次定义该符号（否则 C2491 / LNK2005）
+Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;   // 直接赋值，禁止在消费侧再次定义该符号（否则 C2491 / LNK2005）
 ```
 
-> `RPCGateway` 等枚举值定义在 vcpkg `utils` 包提供的 `Message.h` 中，不在本仓库内。
+> `RPCGateway` 等枚举值定义在 vcpkg `jyoushitou-utils` 包提供的 `Message.h` 中，不在本仓库内。
 
 ### 2. 服务端业务处理
 
@@ -562,7 +581,7 @@ auto handler = std::make_shared<Net::Server::HandleFunction>(
     [](const std::shared_ptr<Net::Server::Session>& session, const unsigned long long& msg_id,
        const std::string& msg)
     {
-        Utils::Out::outMsg("收到客户端消息: " + msg);
+        Utils::Out::Release::outMsg("收到客户端消息: " + msg);
 
         // ===== 自定义业务逻辑开始 =====
         // 可基于 msg_id / msg 内容做路由、解析 JSON、查询数据库……
@@ -605,32 +624,46 @@ client->Connect();
 client->toSend(1001, "查询订单: 20240001");
 ```
 
-### 4. 消息 ID 使用约定（建议）
+### 4. 消息 ID 使用约定
 
 | 场景                       | 消息 ID 用法                                                 |
 | -------------------------- | ------------------------------------------------------------ |
-| 连接测试                   | 库内部连接成功后自动 `toSend(Net::kConnCheckMsgId /* 0 */, "check connection")` |
-| 服务端超时提醒             | 库内部使用 `kServerTimeoutMsgId`(1) / `kServerBusyTimeoutMsgId`(2) |
+| 连接测试                   | 库内部连接成功后自动 `toSend(Net::MsgId::CheckConnection /* 3 */, "Check connection")` |
+| 退出会话                   | 发 `msg_id = Net::MsgId::Exit /* 0 */`，服务端收到即 `closeSession()`（payload 写 "EXIT" 也兼容） |
+| 服务端超时提醒             | 库内部使用 `Net::MsgId::ServerTimeout`(1) / `ServerBusyTimeout`(2) |
 | 需要命令字区分业务         | `toSend(1001, data)` 显式指定，服务端按 ID 分发              |
 | 需要追踪一条消息的完整链路 | 发送端记录分配的 ID，服务端用同一 ID 回复                    |
 | 自动生成唯一 ID            | 调用方自行维护计数器（示例中为 `std::atomic` 的 `g_msg_id`） |
 
-保留 ID 表（定义在 `connon/include/NetConnection.h` 与 `Server/include/NetServer.h`）：
+`msg_id` 的区间约定集中定义在 **`connon/include/NetMsgId.h`**（`Net::MsgId` 命名空间），业务代码里不要再写裸数字：
 
-| ID | 常量 | 含义 |
+| 区间 | 归属 | 已登记 |
 | --- | --- | --- |
-| 0 | `Net::kConnCheckMsgId` | 客户端连接测试 |
-| 1 | `Net::Server::kServerTimeoutMsgId` | 服务端空闲超时提醒 |
-| 2 | `Net::Server::kServerBusyTimeoutMsgId` | 服务端忙超时提醒 |
-| ≥1000 | — | 业务消息（建议起点） |
+| `0` | 退出 | `Exit`：收到即关闭会话，不进入业务回调 |
+| 1–9 | 库内部命令 | `1` `ServerTimeout`、`2` `ServerBusyTimeout`、`3` `CheckConnection` |
+| 10–99 | 框架 / 网关命令 | 待登记（登录态、幂等键、链路追踪这类横切能力） |
+| 100–999 | 应用自定义特殊命令 | 待登记（全局广播、管理指令等） |
+| ≥1000 | 普通业务消息 | — |
+
+```cpp
+#include "NetMsgId.h"
+
+constexpr bool reserved = Net::MsgId::IsReserved(999);      // true
+constexpr auto range    = Net::MsgId::Classify(0);          // Net::MsgId::Range::Exit
+constexpr auto name     = Net::MsgId::NameOf(1);            // "ServerTimeout"
+```
+
+新增一个特殊 ID 时只需要在 `Net::MsgId::kCommands` 里加一条（`id` / `name` / `note`）：
+`NameOf()` 自动可用，区间归属由 `Classify()` 统一判定，不必改别处。
 
 > 本库**不会**自动分配消息 ID：`toSend` / `reply` 均要求显式传入 `msg_id`，需要自增 ID 时由业务侧自行维护。
+> 区间是**约定**而非校验：`toSend` 接受任意 `uint64`，协议层没有"非法 ID"的概念。
 
 ## 设计说明
 
 1. **单线程事件循环**：每个连接/服务器一个 `io_context`，所有 socket 读写都在其 IO 线程执行；业务线程通过 `boost::asio::post` 把发送 / 关闭任务投递到 IO 线程，避免数据竞争。
 
-2. **跨线程发送**：`Connection::toSend()` 先做空消息 / 超长校验（非法直接返回 `false`，不抛异常），`send()` 内部 `post` 到 socket executor，在 IO 线程中构建 `SendNode`（写 8 字节 ID + 4 字节长度 + 消息体）并入队；入队前按"整帧长度"校验发送队列累计量是否超过 `maxSendBufLen`，**超限只记日志并丢弃本条消息，绝不抛异常** —— 在 IO 线程的 handler 里抛异常会冲出 `io_context::run()`，让整个 IO 线程静默退出（现场表现为"服务突然不收消息了，进程还在"）。
+2. **跨线程发送**：`Connection::toSend()` 先做空消息 / 超长校验（非法直接返回 `Utils::ReturnCode::InvalidParam`，不抛异常），`send()` 内部 `post` 到 socket executor，在 IO 线程中构建 `SendNode`（写 8 字节 ID + 4 字节长度 + 消息体）并入队；入队前按"整帧长度"校验发送队列累计量是否超过 `maxSendBufLen`，**超限只记日志并丢弃本条消息，绝不抛异常** —— 在 IO 线程的 handler 里抛异常会冲出 `io_context::run()`，让整个 IO 线程静默退出（现场表现为"服务突然不收消息了，进程还在"）。
 
 3. **发送队列**：`sendQueue` 保存待发送消息，`sending` 标志防止并发写；发送完成后自动取出下一条继续发送。`stopToClose()` 请求后若队列仍有数据，会先发完再关闭（优雅关闭）；异步写回调中通过比对队首节点避免 `deque` 空弹出的 Debug 断言。
 
@@ -652,9 +685,9 @@ client->toSend(1001, "查询订单: 20240001");
 
 ## 已知问题与修复记录
 
-- **Utils 前置库改为消费 vcpkg 的 `utils` 包**：原先工程把 Utils 工程编出的预编译静态库（`lib/Utils.lib` + `lib/Utilsd.lib`）用 IMPORTED 目标手工接入，并自己下发 `Utils_STATIC_DEFINE`、自己安装库与头文件——产物来源与 `/MD`、`/MDd` 的匹配全靠人工维护，Debug 配置一旦缺少对应产物就会静默退回 Release 版并报 `LNK2038`。现改为 `find_package(Utils CONFIG REQUIRED)` + `Utils::Utils`：包含目录、C++17 要求、`Threads::Threads`、以及静态形态下的 `Utils_STATIC_DEFINE` 都由导入目标自动下发，Release/Debug 两份产物（`Utils.dll`/`debug/bin/Utils.dll`）按配置自动选择。`CommonUtils`保留为`Common::Utils`的转发目标，三个库与下游用法不变；安装包不再携带 Utils 的库与头文件，改由`CommonNetConfig.cmake`中新增的`find_dependency(Utils CONFIG)` 找回。`Message.h`/`Utils.h`也随该包提供，不再位于`connon/`。
+- **Utils 前置库改为消费 vcpkg 的 jyoushitou-utils 包**：原先工程把 Utils 工程编出的预编译静态库（`lib/Utils.lib` + `lib/Utilsd.lib`）用 IMPORTED 目标手工接入，并自己下发 `Utils_STATIC_DEFINE`、自己安装库与头文件——产物来源与 `/MD`、`/MDd` 的匹配全靠人工维护，Debug 配置一旦缺少对应产物就会静默退回 Release 版并报 `LNK2038`。现改为 `find_package(jyoushitou-utils CONFIG REQUIRED)` + `jyoushitou::Utils`：包含目录、C++17 要求、`Threads::Threads`、以及静态形态下的 `Utils_STATIC_DEFINE` 都由导入目标自动下发，Release/Debug 两份产物（`Utils.dll`/`debug/bin/Utils.dll`）按配置自动选择。`CommonUtils`保留为`jyoushitou::Utils`的转发目标，三个库与下游用法不变（**后续命名重构已取消这一层**，改为直接链接 `jyoushitou::Utils`）；安装包不再携带 Utils 的库与头文件，改由`jyoushitou-commonnet-config.cmake`中新增的`find_dependency(jyoushitou-utils CONFIG)` 找回。`Message.h`/`Utils.h`也随该包提供，不再位于`connon/`。
 
-- **`Utils::serviceID` 重复定义**（`examples/Server|Client/main.cpp`）：旧版 Utils 头文件里 `serviceID` 只有 `extern` 声明、库里没有定义，示例程序只能自己补一份 `std::atomic<ServiceID> Utils::serviceID{ServiceID::Test};`。vcpkg 的 utils 包已由 `Utils.dll` 导出该符号（`extern Utils_API std::atomic<ServiceID> serviceID;`，消费侧展开为 `dllimport`），再给出定义会直接编译报错 `C2491`（绕过去也会 `LNK2005`），故两处自定义定义均已删除，改为运行时赋值 `Utils::serviceID = RPCGateway;`。
+- **`Utils::serviceID` 重复定义**（`examples/Server|Client/main.cpp`）：旧版 Utils 头文件里 `serviceID` 只有 `extern` 声明、库里没有定义，示例程序只能自己补一份 `std::atomic<ServiceID> Utils::serviceID{ServiceID::Test};`。vcpkg 的 jyoushitou-utils 包已由 `Utils.dll` 导出该符号（`extern Utils_API std::atomic<ServiceID> serviceID;`，消费侧展开为 `dllimport`），再给出定义会直接编译报错 `C2491`（绕过去也会 `LNK2005`），故两处自定义定义均已删除，改为运行时赋值 `Utils::ServiceID::serviceID = Utils::ServiceID::RPCGateway;`。
 
 - **构造函数委托参数顺序错误**（`MsgNode`）:委托构造时参数位置写反，导致 `max_len` 被传入 `-1ULL` 截断为 `-1`，触发 `max_len 必须大于 0` 错误、缓冲区未分配。已修正为 `MsgNode(int max_len) : MsgNode(-1ULL, max_len)`。
 

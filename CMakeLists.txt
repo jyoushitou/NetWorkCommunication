@@ -84,7 +84,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE) # 调用方没有显式指定工具链时�
         endif()
     endif()
 
-    # 命中则启用；未命中不立即失败，留给下面 find_package(Utils) 决定
+    # 命中则启用；未命中不立即失败，留给下面 find_package(jyoushitou-utils) 决定
     # （单配置生成器如 Ninja 必须在 project() 之前设定工具链，多配置生成器可稍后再找）
     if(_commonnet_vcpkg_root)
         # 统一成绝对路径：万一 VCPKG_ROOT 给的是相对路径，写进工具链变量后
@@ -116,7 +116,7 @@ if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND NOT CMAKE_GENERATOR_PLATFORM) # 
 endif() # 平台默认值设置结束
 
 project(NetWorkCommunication # 声明工程：确定 PROJECT_NAME / PROJECT_VERSION，并触发编译器探测
-    VERSION 1.0.0 # 版本号：会写进 CommonNetConfigVersion.cmake，供下游 find_package(CommonNet 1.0) 做兼容判断
+    VERSION 1.4.0 # 版本号：会写进 jyoushitou-commonnet-config-version.cmake，供下游 find_package(jyoushitou-commonnet 1.2) 做兼容判断
     DESCRIPTION "Boost.Asio based C++ network communication library" # 工程描述，仅作文档用途
     LANGUAGES CXX) # 只启用 C++：纯 C++ 工程，不必让 CMake 额外探测 C 编译器
 
@@ -167,15 +167,15 @@ endif()
 # 就会写进目标的 INSTALL_INTERFACE，故在定义目标之前先引入
 include(GNUInstallDirs) # 引入 GNU 标准安装目录变量：include / lib / bin（Windows 上同样适用，且可被 -DCMAKE_INSTALL_LIBDIR=... 覆盖）
 
-# ── 查找依赖库：Utils（前置库，vcpkg 的 utils 端口）与 Boost ──────
-#   Utils —— 导入目标 Utils::Utils，提供 Utils.h / Message.h / UtilsExport.h
+# ── 查找依赖库：Utils（前置库，vcpkg 的 jyoushitou-utils 端口）与 Boost ──────
+#   Utils —— 导入目标 jyoushitou::Utils，提供 Utils.h / Message.h / UtilsExport.h
 #   Boost —— 提供 asio（纯头文件）与 system
 #
 # 两级查找：先按调用方给定的路径找；找不到再尝试从 vcpkg 安装目录补一条搜索路径。
 # 这样"VCPKG_ROOT 指向别处"或"调用方自己指定了工具链"的情况都能兼容。
-find_package(Utils CONFIG QUIET)
+find_package(jyoushitou-utils CONFIG QUIET)
 
-if(NOT Utils_FOUND)
+if(NOT jyoushitou-utils_FOUND)
     # 从工具链路径回溯 vcpkg 安装根（工具链形如 <root>/scripts/buildsystems/vcpkg.cmake），
     # 补一条 installed/<triplet> 搜索路径后重试。
     # 注意：这里必须显式给出三元组作为兜底 —— 不能依赖 vcpkg 工具链里已经算好的
@@ -186,16 +186,16 @@ if(NOT Utils_FOUND)
             set(VCPKG_TARGET_TRIPLET "x64-windows" CACHE STRING "vcpkg 三元组（仅用于依赖搜索兜底）")
         endif()
         list(APPEND CMAKE_PREFIX_PATH "${_commonnet_vcpkg_from_tc}/installed/${VCPKG_TARGET_TRIPLET}")
-        find_package(Utils CONFIG QUIET)
+        find_package(jyoushitou-utils CONFIG QUIET)
     endif()
 endif()
 
-if(NOT Utils_FOUND)
+if(NOT jyoushitou-utils_FOUND)
     message(FATAL_ERROR
-        "未找到 Utils 前置库（vcpkg 的 utils 端口，提供 Utils.h / Message.h / UtilsExport.h）。\n"
+        "未找到 Utils 前置库（vcpkg 的 jyoushitou-utils 端口，提供 Utils.h / Message.h / UtilsExport.h）。\n"
         "请任选一种方式解决：\n"
         "  1. 安装依赖（推荐）：\n"
-        "         vcpkg install utils:x64-windows boost-asio:x64-windows boost-system:x64-windows\n"
+        "         vcpkg install jyoushitou-utils:x64-windows boost-asio:x64-windows boost-system:x64-windows\n"
         "  2. 指定 vcpkg 位置（三种等价写法）：\n"
         "         cmake -B build -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake\n"
         "         set VCPKG_ROOT=<vcpkg>  然后重新配置\n"
@@ -225,50 +225,52 @@ function(common_net_options target) # 定义辅助函数：给目标统一加语
     endif() # MSVC 分支结束
 endfunction() # common_net_options 定义结束
 
-# ── 工具库：Utils（前置依赖库，消费 vcpkg 的 utils 包）──────────
-# Utils 是本工程的前置库，由 vcpkg 的 utils 端口提供，导入目标 Utils::Utils。
+# ── 工具库：Utils（前置依赖库，消费 vcpkg 的 jyoushitou-utils 包）──────────
+# Utils 是本工程的前置库，由 vcpkg 的 jyoushitou-utils 端口提供，导入目标 jyoushitou::Utils。
 # 该导入目标自带全部必要信息，本工程无需手工下发任何宏或包含目录：
 #   - INTERFACE_INCLUDE_DIRECTORIES ：Utils.h / Message.h / UtilsExport.h
 #   - INTERFACE_COMPILE_FEATURES    ：cxx_std_17
 #   - INTERFACE_LINK_LIBRARIES      ：Threads::Threads
 #   - 静态三元组（x64-windows-static）下另带 Utils_STATIC_DEFINE
 #
-# 默认三元组 x64-windows 下 Utils::Utils 是**动态库**（bin/Utils.dll），
+# 默认三元组 x64-windows 下 jyoushitou::Utils 是**动态库**（bin/Utils.dll），
 # Release / Debug 两份产物由导入目标按当前配置自动选择，因此既不会出现
 # 「VS 多配置生成器下 Debug 静默退回 Release」，也不必操心 RuntimeLibrary 与
 # _ITERATOR_DEBUG_LEVEL 是否一致（原 LNK2038 风险消失）。
 # 正因如此，动态库场景**不能定义 Utils_STATIC_DEFINE**：那会让 Utils_API 展开为空，
 # Utils::serviceID 这类导出数据退化成普通 extern（链接期 LNK2019）。
 #
-# 对外名字保持 Common::Utils 不变：它现在只是一个把 Utils::Utils 转发出去的
-# INTERFACE 目标，三个库的链接行与下游用法都无需改动。
-add_library(CommonUtils INTERFACE) # INTERFACE 库：只承载「接口」（包含目录 / 编译宏 / 链接依赖），本身不产出 .lib
-target_link_libraries(CommonUtils INTERFACE Utils::Utils) # 把 Utils::Utils 原样转发出去：包含目录、cxx_std_17、Threads::Threads、静态形态的 Utils_STATIC_DEFINE 全部随之传递
-add_library(Common::Utils ALIAS CommonUtils) # 构建期别名，与安装后的导出名保持一致
-set_target_properties(CommonUtils PROPERTIES EXPORT_NAME Utils) # 导出名 Utils：配合 install(EXPORT) 的 NAMESPACE Common::，下游看到的就是 Common::Utils
+# 不再单独包一层「CommonUtils 转发目标」：Utils 的导入目标已经有官方命名
+# jyoushitou::Utils，四个库直接链接它即可（下游同样直接用这个名字，少一层间接）。
 
 # ── 核心库：协议 / 连接 ─────────────────────────────────
 add_library(CommonNetCore # 核心库：协议与连接（默认静态库，随 -DBUILD_SHARED_LIBS=ON 可变为动态库）
-    connon/source/NetConnection.cpp) # 唯一实现文件：异步收发、字节序转换、消息解析、发送队列
+    connon/source/NetConnection.cpp # 连接核心：异步收发、消息解析、发送队列
+    connon/source/MsgNode.cpp) # 消息节点家族：MsgNode / RecvNode / SendNode
 common_net_options(CommonNetCore) # 套用公共属性（C++17 / Windows 宏 / MSVC /MP /FS /utf-8）
 target_include_directories(CommonNetCore PUBLIC # PUBLIC：自己编译要用，使用者也要（NetConnection.h 是公开头文件）
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/connon/include> # 构建期：直接用源码树里的 connon/include，改头文件即时生效
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/Common/Net/Core>) # 安装后：<prefix>/include/Common/Net/Core
-target_link_libraries(CommonNetCore PUBLIC CommonUtils Boost::system) # PUBLIC：依赖会随 Common::Net::Core 一起传递给下游
-add_library(Common::Net::Core ALIAS CommonNetCore) # 构建期别名
-# 导出名对齐构建期别名，使用者统一用 Common::Net::Core
-set_target_properties(CommonNetCore PROPERTIES EXPORT_NAME Net::Core) # 导出名 Net::Core → 下游即 Common::Net::Core
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/core>) # 安装后：<prefix>/include/jyoushitou/commonnet/core
+target_link_libraries(CommonNetCore PUBLIC jyoushitou::Utils Boost::system) # PUBLIC：依赖会随 jyoushitou::Net::Core 一起传递给下游
+add_library(jyoushitou::Net::Core ALIAS CommonNetCore) # 构建期别名
+# 导出名对齐构建期别名，使用者统一用 jyoushitou::Net::Core
+set_target_properties(CommonNetCore PROPERTIES EXPORT_NAME Net::Core) # 导出名 Net::Core → 下游即 jyoushitou::Net::Core
 
 # ── 服务端库 ────────────────────────────────────────────
 add_library(CommonNetServer # 服务端库（默认静态库）
-    Server/source/NetServer.cpp) # 实现文件：accept、会话管理、会话超时巡检与回收
+    Server/source/NetServer.cpp # 服务端：accept、会话管理、超时巡检与回收
+    ServerConn/source/NetServerIO.cpp # ServerConn（Server 公共函数）：CreateIO / IORunner
+    ServerConn/source/ServerFactory.cpp # ServerConn（Server 公共函数）：CreateServer 工厂
+    Server/source/NetSession.cpp) # 会话：收包业务、回包、关闭与超时判定
 common_net_options(CommonNetServer) # 套用公共属性
 target_include_directories(CommonNetServer PUBLIC # PUBLIC：NetServer.h 是公开头文件
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Server/include> # 构建期包含目录
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/Common/Net/Server>) # 安装后包含目录
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/ServerConn/include> # ServerConn（Server 公共函数）构建期包含目录
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/server> # 安装后包含目录
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/serverconn>) # ServerConn 安装后包含目录（HttpServer / 下游共用）
 target_link_libraries(CommonNetServer PUBLIC CommonNetCore) # 依赖核心库；PUBLIC：下游链接 Server 时自动带上 Core 及其全部依赖
-add_library(Common::Net::Server ALIAS CommonNetServer) # 构建期别名
-set_target_properties(CommonNetServer PROPERTIES EXPORT_NAME Net::Server) # 导出名 Net::Server → 下游即 Common::Net::Server
+add_library(jyoushitou::Net::Server ALIAS CommonNetServer) # 构建期别名
+set_target_properties(CommonNetServer PROPERTIES EXPORT_NAME Net::Server) # 导出名 Net::Server → 下游即 jyoushitou::Net::Server
 
 # ── 客户端库 ────────────────────────────────────────────
 add_library(CommonNetClient # 客户端库（默认静态库）
@@ -276,10 +278,10 @@ add_library(CommonNetClient # 客户端库（默认静态库）
 common_net_options(CommonNetClient) # 套用公共属性
 target_include_directories(CommonNetClient PUBLIC # PUBLIC：NetClient.h 是公开头文件
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Client/include> # 构建期包含目录
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/Common/Net/Client>) # 安装后包含目录
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/client>) # 安装后包含目录
 target_link_libraries(CommonNetClient PUBLIC CommonNetCore) # 依赖核心库（PUBLIC，语义同上）
-add_library(Common::Net::Client ALIAS CommonNetClient) # 构建期别名
-set_target_properties(CommonNetClient PROPERTIES EXPORT_NAME Net::Client) # 导出名 Net::Client → 下游即 Common::Net::Client
+add_library(jyoushitou::Net::Client ALIAS CommonNetClient) # 构建期别名
+set_target_properties(CommonNetClient PROPERTIES EXPORT_NAME Net::Client) # 导出名 Net::Client → 下游即 jyoushitou::Net::Client
 
 # ── HTTP 服务端库（依赖服务端库 Server）────────────────────
 # HttpServer 是在 Server 之上叠加的一层 HTTP 服务端，本库只负责通讯：
@@ -309,24 +311,42 @@ if(COMMONNET_BUILD_HTTP_SERVER) # 开关打开时才定义本库（开关见文�
             "或临时跳过该库：cmake -B build -DCOMMONNET_BUILD_HTTP_SERVER=OFF")
     endif()
 
+    # beast / json 是**纯头文件库**：vcpkg 会把它们导出成 Boost::beast / Boost::json，
+    # 但系统包（apt 的 libboost-all-dev）里的 BoostConfig 只导出"编译过的组件"，
+    # 这两个名字不存在 → 下游 target_link_libraries 会报 "target not found"。
+    # 这里按需补两个 INTERFACE 目标，只下发包含目录，行为与 vcpkg 一致。
+    if(NOT DEFINED Boost_INCLUDE_DIRS)
+        set(Boost_INCLUDE_DIRS "/usr/include")
+    endif()
+    foreach(_boost_header_only IN ITEMS beast json)
+        if(NOT TARGET Boost::${_boost_header_only})
+            add_library(Boost::${_boost_header_only} INTERFACE IMPORTED)
+            target_include_directories(Boost::${_boost_header_only}
+                INTERFACE ${Boost_INCLUDE_DIRS})
+            message(STATUS "Boost::${_boost_header_only} 未由 BoostConfig 导出（头文件库），已按 ${Boost_INCLUDE_DIRS} 补齐")
+        endif()
+    endforeach()
+    unset(_boost_header_only)
+
     add_library(CommonNetHttpServer # HTTP 服务端库（默认静态库）
-        HttpServer/source/NetHttpServer.cpp) # 实现文件：HTTP 会话（HttpSession）与 HTTP acceptor（HttpServer）
+        HttpServer/source/HttpSession.cpp # HTTP 会话：读请求、业务回调、回包与关闭
+    HttpServer/source/HttpServer.cpp) # HTTP 服务端：acceptor、会话管理与超时巡检
     common_net_options(CommonNetHttpServer) # 套用公共属性（C++17 / Windows 宏 / MSVC /MP /FS /utf-8）
     target_include_directories(CommonNetHttpServer PUBLIC # PUBLIC：NetHttpServer.h 是公开头文件
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/HttpServer/include> # 构建期：源码树里的 HttpServer/include
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/Common/Net/HttpServer>) # 安装后：<prefix>/include/Common/Net/HttpServer
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/httpserver>) # 安装后：<prefix>/include/jyoushitou/commonnet/httpserver
     target_link_libraries(CommonNetHttpServer PUBLIC # PUBLIC：下面这些依赖全部出现在 NetHttpServer.h 的公开接口上，会随本库传递给下游
         CommonNetServer # 依赖服务端库（本题要求）：HttpSession/HttpServer 分别继承 Server 的 Session/Server
         Boost::beast Boost::json) # HTTP 报文与 JSON：纯头文件导入目标，只为下发包含目录
-    add_library(Common::Net::HttpServer ALIAS CommonNetHttpServer) # 构建期别名
-    set_target_properties(CommonNetHttpServer PROPERTIES EXPORT_NAME Net::HttpServer) # 导出名 Net::HttpServer → 下游即 Common::Net::HttpServer
+    add_library(jyoushitou::Net::HttpServer ALIAS CommonNetHttpServer) # 构建期别名
+    set_target_properties(CommonNetHttpServer PROPERTIES EXPORT_NAME Net::HttpServer) # 导出名 Net::HttpServer → 下游即 jyoushitou::Net::HttpServer
 
-    # 供 CommonNetConfig.cmake.in 在生成期判断：下游包是否需要连带 find_dependency 上面这项额外依赖
+    # 供 jyoushitou-commonnet-config.cmake.in 在生成期判断：下游包是否需要连带 find_dependency 上面这项额外依赖
     set(COMMONNET_HTTP_SERVER_ENABLED TRUE)
 
 else() # 开关关闭：不定义该库，也不把它写进导出集与安装规则
 
-    set(COMMONNET_HTTP_SERVER_ENABLED FALSE) # 生成的 CommonNetConfig.cmake 不再查找 beast / json
+    set(COMMONNET_HTTP_SERVER_ENABLED FALSE) # 生成的 jyoushitou-commonnet-config.cmake 不再查找 beast / json
 
 endif() # HTTP 服务端库开关结束
 
@@ -344,19 +364,19 @@ if(COMMONNET_BUILD_HTTP_CLIENT) # 开关打开时才定义本库（开关见文�
     common_net_options(CommonNetHttpClient) # 套用公共属性（C++17 / Windows 宏 / MSVC /MP /FS /utf-8）
     target_include_directories(CommonNetHttpClient PUBLIC # PUBLIC：NetHttpClient.h 是公开头文件
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/HttpClient/include> # 构建期：源码树里的 HttpClient/include
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/Common/Net/HttpClient>) # 安装后：<prefix>/include/Common/Net/HttpClient
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/httpclient>) # 安装后：<prefix>/include/jyoushitou/commonnet/httpclient
     target_link_libraries(CommonNetHttpClient PUBLIC # PUBLIC：OpenSSL 是链接期依赖，会随本库传给下游
         CommonNetCore # 复用 C++17 / Windows 宏 / Utils 这套公共依赖
         OpenSSL::SSL OpenSSL::Crypto) # TLS 实现
-    add_library(Common::Net::HttpClient ALIAS CommonNetHttpClient) # 构建期别名
-    set_target_properties(CommonNetHttpClient PROPERTIES EXPORT_NAME Net::HttpClient) # 导出名 Net::HttpClient → 下游即 Common::Net::HttpClient
+    add_library(jyoushitou::Net::HttpClient ALIAS CommonNetHttpClient) # 构建期别名
+    set_target_properties(CommonNetHttpClient PROPERTIES EXPORT_NAME Net::HttpClient) # 导出名 Net::HttpClient → 下游即 jyoushitou::Net::HttpClient
 
-    # 供 CommonNetConfig.cmake.in 在生成期判断：下游包是否需要连带 find_dependency(OpenSSL)
+    # 供 jyoushitou-commonnet-config.cmake.in 在生成期判断：下游包是否需要连带 find_dependency(OpenSSL)
     set(COMMONNET_HTTP_CLIENT_ENABLED TRUE)
 
 else() # 开关关闭：不定义该库，也不把它写进导出集与安装规则
 
-    set(COMMONNET_HTTP_CLIENT_ENABLED FALSE) # 生成的 CommonNetConfig.cmake 不再查找 OpenSSL
+    set(COMMONNET_HTTP_CLIENT_ENABLED FALSE) # 生成的 jyoushitou-commonnet-config.cmake 不再查找 OpenSSL
 
 endif() # 出站 HTTP 客户端库开关结束
 
@@ -373,7 +393,7 @@ endif() # 出站 HTTP 客户端库开关结束
 #
 # 为什么两种目录结构各放一份：
 #   include/NetServer.h                    -> 下游只加一个 -I<lib>/include 即可（各头文件名互不冲突）
-#   include/Common/Net/Server/NetServer.h  -> 与 install 后的 INSTALL_INTERFACE 布局完全一致
+#   include/jyoushitou/commonnet/server/NetServer.h  -> 与 install 后的 INSTALL_INTERFACE 布局完全一致
 #
 # 为什么挂在 ALL 自定义目标上、而不是库的 POST_BUILD：
 #   POST_BUILD 只在库被重新链接时才触发；而只改头文件（注释、默认参数）时库未必重新链接，
@@ -381,21 +401,30 @@ endif() # 出站 HTTP 客户端库开关结束
 #   这里每次构建都参与同步，配合 copy_if_different 只在内容真正变化时写盘，
 #   既不漏同步，也不会因时间戳刷新导致下游无谓重编。
 #
-# 注意：Utils.h / Message.h / UtilsExport.h 属于 vcpkg 的 utils 包，不在此复制，
-#       其包含目录仍由 Utils::Utils 导入目标提供。
+# 注意：Utils.h / Message.h / UtilsExport.h 属于 vcpkg 的 jyoushitou-utils 包，不在此复制，
+#       其包含目录仍由 jyoushitou::Utils 导入目标提供。
 set(COMMONNET_PUBLIC_HEADERS # 公开头文件清单：<源文件相对路径>|<安装用子目录>（用 | 分隔，避开 CMake 列表的 ; 语义）
-    "connon/include/NetConnection.h|Common/Net/Core" # 核心库头文件
-    "Server/include/NetServer.h|Common/Net/Server" # 服务端库头文件
-    "Client/include/NetClient.h|Common/Net/Client") # 客户端库头文件
+    "connon/include/NetProtocol.h|jyoushitou/commonnet/core" # 协议常量：头部长度 / 单条消息上限 / 无效 ID
+    "connon/include/MsgNode.h|jyoushitou/commonnet/core" # 消息节点家族（MsgNode / RecvNode / SendNode）
+    "connon/include/NetConnection.h|jyoushitou/commonnet/core" # 连接核心（Connection）
+    "connon/include/NetMsgId.h|jyoushitou/commonnet/core" # 保留消息 ID（0–999 保留区）的唯一定义处
+    "Server/include/NetSession.h|jyoushitou/commonnet/server" # 会话（Session）
+    "Server/include/NetServer.h|jyoushitou/commonnet/server" # 服务端（Server）
+    "ServerConn/include/NetServerIO.h|jyoushitou/commonnet/serverconn" # ServerConn（Server 公共函数）：CreateIO / IORunner
+    "ServerConn/include/ServerFactory.h|jyoushitou/commonnet/serverconn" # ServerConn（Server 公共函数）：CreateServer
+    "Client/include/NetClient.h|jyoushitou/commonnet/client") # 客户端库头文件
 
 if(COMMONNET_BUILD_HTTP_SERVER) # HTTP 服务端库开启时，它的公开头文件同样要参与同步
     list(APPEND COMMONNET_PUBLIC_HEADERS
-        "HttpServer/include/NetHttpServer.h|Common/Net/HttpServer") # HTTP 服务端库头文件
+        "HttpServer/include/HttpTypes.h|jyoushitou/commonnet/httpserver" # 公共类型：ResponseHeaders / Url / 业务回调
+    "HttpServer/include/HttpSession.h|jyoushitou/commonnet/httpserver" # HTTP 会话（HttpSession）
+    "HttpServer/include/HttpServer.h|jyoushitou/commonnet/httpserver" # HTTP 服务端（HttpServer）
+    "HttpServer/include/NetHttpServer.h|jyoushitou/commonnet/httpserver") # 聚合头：一次引入上面三个
 endif() # 清单追加结束
 
 if(COMMONNET_BUILD_HTTP_CLIENT) # 出站 HTTP 客户端库同样参与同步
     list(APPEND COMMONNET_PUBLIC_HEADERS
-        "HttpClient/include/NetHttpClient.h|Common/Net/HttpClient") # 出站客户端头文件
+        "HttpClient/include/NetHttpClient.h|jyoushitou/commonnet/httpclient") # 出站客户端头文件
 endif() # 客户端头文件追加结束
 
 set(COMMONNET_STAGE_INCLUDEDIR "$<TARGET_FILE_DIR:CommonNetCore>/include") # 交付目录：与 .lib 同级
@@ -403,7 +432,7 @@ set(COMMONNET_STAGE_COMMANDS) # 累积同步命令（下面按头文件逐条追
 foreach(header_entry IN LISTS COMMONNET_PUBLIC_HEADERS) # 遍历全部公开头文件
     string(REPLACE "|" ";" header_fields "${header_entry}") # 拆成「源路径 / 子目录」两段
     list(GET header_fields 0 header_rel) # 形如 connon/include/NetConnection.h
-    list(GET header_fields 1 header_subdir) # 形如 Common/Net/Core
+    list(GET header_fields 1 header_subdir) # 形如 jyoushitou/commonnet/core
     get_filename_component(header_name "${header_rel}" NAME) # 取文件名，形如 NetConnection.h
     list(APPEND COMMONNET_STAGE_COMMANDS # 追加该头文件的同步命令：建分层子目录 + 写两份副本
         COMMAND ${CMAKE_COMMAND} -E make_directory "${COMMONNET_STAGE_INCLUDEDIR}/${header_subdir}" # 平铺那份落在 include/ 根（复制时自动创建），这里补的是分层子目录
@@ -436,18 +465,17 @@ endif() # 示例开关结束
 # ── 安装与导出 ──────────────────────────────────────────
 include(CMakePackageConfigHelpers) # 引入 configure_package_config_file / write_basic_package_version_file 两个辅助函数
 
-# CommonUtils 是 INTERFACE 目标（本身没有产物），列在这里只是为了把它写进导出集，
-# 让下游仍能用 Common::Utils 这个名字；Utils 的库与头文件已由 vcpkg 管理，
-# 不再随本包安装——CommonNetConfig.cmake 会 find_dependency(Utils) 找回它们。
-install(TARGETS CommonUtils CommonNetCore CommonNetServer CommonNetClient # 安装这四个目标，并登记进导出集 CommonNetTargets
-    EXPORT CommonNetTargets # 导出集名：install(EXPORT) 据此生成 CommonNetTargets.cmake
+# Utils 的库与头文件由 vcpkg 管理，不随本包安装；
+# jyoushitou-commonnet-config.cmake 会 find_dependency(jyoushitou-utils) 找回它们。
+install(TARGETS CommonNetCore CommonNetServer CommonNetClient # 安装这三个目标，并登记进导出集 jyoushitou-commonnet-targets
+    EXPORT jyoushitou-commonnet-targets # 导出集名：install(EXPORT) 据此生成 jyoushitou-commonnet-targets.cmake
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} # 运行期产物（Windows 下的 .dll）→ bin/
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} # 共享库（Linux 的 .so）→ lib/
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}) # 静态库与导入库（.lib / .a）→ lib/
 
 if(COMMONNET_BUILD_HTTP_SERVER) # HTTP 服务端库：登记进同一个导出集（install(TARGETS) 可按目标分多次调用，导出集是累加的）
     install(TARGETS CommonNetHttpServer
-        EXPORT CommonNetTargets # 与上面四个库同一个导出集，下游看到的仍是 Common::Net::HttpServer
+        EXPORT jyoushitou-commonnet-targets # 与上面四个库同一个导出集，下游看到的仍是 jyoushitou::Net::HttpServer
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} # 运行期产物（Windows 下的 .dll）→ bin/
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} # 共享库（Linux 的 .so）→ lib/
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}) # 静态库与导入库（.lib / .a）→ lib/
@@ -455,54 +483,66 @@ endif() # HTTP 服务端库安装结束
 
 if(COMMONNET_BUILD_HTTP_CLIENT) # 出站 HTTP 客户端库：登记进同一个导出集
     install(TARGETS CommonNetHttpClient
-        EXPORT CommonNetTargets # 与其它库同一个导出集，下游看到的是 Common::Net::HttpClient
+        EXPORT jyoushitou-commonnet-targets # 与其它库同一个导出集，下游看到的是 jyoushitou::Net::HttpClient
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} # 运行期产物（Windows 下的 .dll）→ bin/
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} # 共享库（Linux 的 .so）→ lib/
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}) # 静态库与导入库（.lib / .a）→ lib/
 endif() # 出站客户端库安装结束
 
-# 核心头文件：CommonNetCore 的接口会带上 Common::Utils（即 Utils::Utils），
+# 核心头文件：CommonNetCore 的接口会带上 jyoushitou::Utils（即 jyoushitou::Utils），
 # 其包含目录由 vcpkg 的导入目标提供，故 #include "Message.h" 依旧能找到
 install(FILES # 安装核心头文件
-    connon/include/NetConnection.h # 供下游 #include "NetConnection.h"
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Common/Net/Core) # 落到 include/Common/Net/Core，与上面的 INSTALL_INTERFACE 一致
+    connon/include/NetProtocol.h # 协议常量：头部长度 / 单条消息上限 / 无效 ID
+    connon/include/MsgNode.h # 消息节点家族：MsgNode / RecvNode / SendNode
+    connon/include/NetConnection.h # 供下游 #include "NetConnection.h"（连接核心）
+    connon/include/NetMsgId.h # 保留消息 ID 的唯一定义处（0–999 保留区）
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/core) # 落到 include/jyoushitou/commonnet/core，与上面的 INSTALL_INTERFACE 一致
 
 install(FILES # 安装服务端头文件
-    Server/include/NetServer.h # 供下游 #include "NetServer.h"
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Common/Net/Server) # 落到 include/Common/Net/Server
+    Server/include/NetSession.h # 会话（Session）
+    Server/include/NetServer.h # 供下游 #include "NetServer.h"（服务端）
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/server) # 落到 include/jyoushitou/commonnet/server
+
+install(FILES # 安装 ServerConn（Server 公共函数）头文件
+    ServerConn/include/NetServerIO.h # CreateIO / IORunner
+    ServerConn/include/ServerFactory.h # CreateServer（传入回调，返回服务器对象）
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/serverconn) # 落到 include/jyoushitou/commonnet/serverconn
 
 install(FILES # 安装客户端头文件
     Client/include/NetClient.h # 供下游 #include "NetClient.h"
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Common/Net/Client) # 落到 include/Common/Net/Client
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/client) # 落到 include/jyoushitou/commonnet/client
 
 if(COMMONNET_BUILD_HTTP_SERVER) # HTTP 服务端库头文件
     install(FILES # 安装 HTTP 服务端头文件
-        HttpServer/include/NetHttpServer.h # 供下游 #include "NetHttpServer.h"
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Common/Net/HttpServer) # 落到 include/Common/Net/HttpServer
+        HttpServer/include/HttpTypes.h # 公共类型：ResponseHeaders / Url / 业务回调
+        HttpServer/include/HttpSession.h # HTTP 会话（HttpSession）
+        HttpServer/include/HttpServer.h # HTTP 服务端（HttpServer）
+        HttpServer/include/NetHttpServer.h # 供下游 #include "NetHttpServer.h"（聚合头）
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/httpserver) # 落到 include/jyoushitou/commonnet/httpserver
 endif() # HTTP 服务端库头文件安装结束
 
 if(COMMONNET_BUILD_HTTP_CLIENT) # 出站 HTTP 客户端头文件
     install(FILES # 安装出站客户端头文件
         HttpClient/include/NetHttpClient.h # 供下游 #include "NetHttpClient.h"
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Common/Net/HttpClient) # 落到 include/Common/Net/HttpClient
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jyoushitou/commonnet/httpclient) # 落到 include/jyoushitou/commonnet/httpclient
 endif() # 出站客户端头文件安装结束
 
-install(EXPORT CommonNetTargets # 把导出集写成下游可 include 的 targets 文件
-    FILE CommonNetTargets.cmake # 生成文件名
-    NAMESPACE Common:: # 统一加前缀：CommonUtils→Common::Utils、CommonNetCore→Common::Net::Core、Server/Client 同理
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CommonNet) # 与 CommonNetConfig.cmake 同目录，便于 find_package 一并找到
+install(EXPORT jyoushitou-commonnet-targets # 把导出集写成下游可 include 的 targets 文件
+    FILE jyoushitou-commonnet-targets.cmake # 生成文件名
+    NAMESPACE jyoushitou:: # 统一加前缀：CommonNetCore→jyoushitou::Net::Core、Server/Client/HttpServer/HttpClient 同理
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/jyoushitou-commonnet) # 与 jyoushitou-commonnet-config.cmake 同目录，便于 find_package 一并找到
 
-configure_package_config_file( # 由模板生成 CommonNetConfig.cmake（替换 @PACKAGE_INIT@ 等占位符）
-    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CommonNetConfig.cmake.in # 模板：负责 find_dependency 与 include targets 文件
-    ${CMAKE_CURRENT_BINARY_DIR}/CommonNetConfig.cmake # 生成到构建目录，随后由 install(FILES) 落盘
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CommonNet) # 告知安装位置，模板据此算出 PACKAGE_PREFIX_DIR
+configure_package_config_file( # 由模板生成 jyoushitou-commonnet-config.cmake（替换 @PACKAGE_INIT@ 等占位符）
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/jyoushitou-commonnet-config.cmake.in # 模板：负责 find_dependency 与 include targets 文件
+    ${CMAKE_CURRENT_BINARY_DIR}/jyoushitou-commonnet-config.cmake # 生成到构建目录，随后由 install(FILES) 落盘
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/jyoushitou-commonnet) # 告知安装位置，模板据此算出 PACKAGE_PREFIX_DIR
 
-write_basic_package_version_file( # 生成版本文件，供下游 find_package(CommonNet 1.0) 之类做兼容性判断
-    ${CMAKE_CURRENT_BINARY_DIR}/CommonNetConfigVersion.cmake # 生成路径
-    VERSION ${PROJECT_VERSION} # 版本号取自 project(... VERSION)，即 1.0.0
+write_basic_package_version_file( # 生成版本文件，供下游 find_package(jyoushitou-commonnet 1.1) 之类做兼容性判断
+    ${CMAKE_CURRENT_BINARY_DIR}/jyoushitou-commonnet-config-version.cmake # 生成路径
+    VERSION ${PROJECT_VERSION} # 版本号取自 project(... VERSION)，即 1.1.0
     COMPATIBILITY SameMajorVersion) # 兼容策略：主版本相同即算兼容（1.x 可满足对 1.y 的请求）
 
 install(FILES # 安装上面生成的两个包配置文件
-    ${CMAKE_CURRENT_BINARY_DIR}/CommonNetConfig.cmake # 包配置：find_package(CommonNet) 的入口
-    ${CMAKE_CURRENT_BINARY_DIR}/CommonNetConfigVersion.cmake # 版本文件：配合 find_package 的版本要求
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CommonNet) # 落到 lib/cmake/CommonNet
+    ${CMAKE_CURRENT_BINARY_DIR}/jyoushitou-commonnet-config.cmake # 包配置：find_package(jyoushitou-commonnet) 的入口
+    ${CMAKE_CURRENT_BINARY_DIR}/jyoushitou-commonnet-config-version.cmake # 版本文件：配合 find_package 的版本要求
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/jyoushitou-commonnet) # 落到 lib/cmake/jyoushitou-commonnet
