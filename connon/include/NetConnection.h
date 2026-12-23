@@ -16,6 +16,7 @@
 
 #include "NetProtocol.h"
 #include "MsgNode.h"
+#include "ReturnCode.h" // Utils::ReturnCode：toSend 的返回值（Success / InvalidParam）
 
 namespace Net
 {
@@ -42,10 +43,10 @@ namespace Net
         /// @details    显式指定 msg_id，用于日志追踪；校验通过后转调 send() 投递到 IO 线程
         /// @param[in] msg_id 消息全局唯一ID
         /// @param[in] msg 消息序列化字符串
-        /// @return     已成功投递返回 true；消息为空或超过 MAX_LENGTH 返回 false
+        /// @return     投递成功返回 Utils::ReturnCode::Success；消息为空或超过 MAX_LENGTH 返回 InvalidParam
         /// @warning    线程安全，可在业务线程直接调用；消息非法时不会抛出异常
         /// @note
-        bool toSend(unsigned long long msg_id, const std::string& msg);
+        Utils::ReturnCode toSend(unsigned long long msg_id, const std::string& msg);
 
         /// @brief      开始函数
         /// @details    启动连接的异步读取流程（readHead）

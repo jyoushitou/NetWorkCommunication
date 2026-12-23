@@ -25,6 +25,7 @@
 
 #include "NetConnection.h"
 #include "NetServer.h"
+#include "ReturnCode.h" // Utils::ReturnCode：httpReplay 的返回值（Success / Inactive / AlreadyExists）
 
 /// @namespace  HttpServer
 /// @brief      HTTP 服务端子模块
@@ -73,12 +74,13 @@ namespace Net::Server::HttpServer
         /// @details    构造响应并异步写入 socket；写完按 keep-alive 决定复用连接还是关闭
         /// @param[in] body 响应体
         /// @param[in] st 状态码（默认 200）
-        /// @return     报文已交给 socket 返回 true；本条请求已经回过包、本次被丢弃返回 false
+        /// @return     报文已交给 socket 返回 Utils::ReturnCode::Success；
+        ///             会话关闭中返回 Inactive；本条请求已经回过包、本次被丢弃返回 AlreadyExists
         /// @warning    必须在 IO 线程内调用；业务线程请用 httpAsyncReplay
         /// @note       每条请求只回一次包，重复调用会被丢弃；
         ///             请求体没读完时不会复用连接（提前拒绝也走这里）。
-        ///             返回 false 时调用方可以据此关掉卡住的连接（空闲巡检就是这么做的）
-        bool httpReplay(const std::string& body, boost::beast::http::status st = boost::beast::http::status::ok);
+        ///             返回非 Success 时调用方可以据此关掉卡住的连接（空闲巡检就是这么做的）
+        Utils::ReturnCode httpReplay(const std::string& body, boost::beast::http::status st = boost::beast::http::status::ok);
 
         /// @brief      发送响应（可带自定义响应头）
         /// @details    与上面两参版本完全相同，只是在写报文时额外追加 headers；
@@ -86,10 +88,12 @@ namespace Net::Server::HttpServer
         /// @param[in] body 响应体
         /// @param[in] st 状态码
         /// @param[in] headers 额外响应头（同名的库内默认头会被覆盖）
-        /// @return     报文已交给 socket 返回 true；本条请求已经回过包、本次被丢弃返回 false
+        /// @return     报文已交给 socket 返回 Utils::ReturnCode::Success；
+        ///             会话关闭中返回 Inactive；本条请求已经回过包、本次被丢弃返回 AlreadyExists
         /// @warning    必须在 IO 线程内调用；业务线程请用带 headers 的 httpAsyncReplay
         /// @note        每条请求只回一次包，重复调用会被丢弃
-        bool httpReplay(const std::string& body, boost::beast::http::status st, const ResponseHeaders& headers);
+        Utils::ReturnCode httpReplay(const std::string& body, boost::beast::http::status st,
+                                     const ResponseHeaders& headers);
 
         /// @brief      线程安全地发送响应
         /// @details    任意线程均可调用，内部 post 到 IO 线程执行；
@@ -148,9 +152,11 @@ namespace Net::Server::HttpServer
         /// @param[in] body 响应体
         /// @param[in] st 状态码
         /// @param[in] headers 额外响应头
-        /// @return 报文已交给 socket 返回 true；重复回包被丢弃返回 false
+        /// @return 报文已交给 socket 返回 Utils::ReturnCode::Success；
+        ///         会话关闭中返回 Inactive；重复回包被丢弃返回 AlreadyExists
         /// @note   仅 IO 线程内调用
-        bool httpReplayImpl(const std::string& body, boost::beast::http::status st, const ResponseHeaders& headers);
+        Utils::ReturnCode httpReplayImpl(const std::string& body, boost::beast::http::status st,
+                                         const ResponseHeaders& headers);
 
         /// @brief 响应写完后「先排空残余请求数据、再关连接」的开关
         /// @details 提前拒绝（413 请求体超限 / 431 请求头超限）时，对端可能还在灌数据；

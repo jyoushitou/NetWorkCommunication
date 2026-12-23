@@ -105,29 +105,28 @@ namespace Net
         /// @details    线程安全的发送入口（内部 post 到 IO 线程），向该客户端回复一条消息
         /// @param[in] msg_id 消息全局唯一ID
         /// @param[in] msg 消息序列化字符串
-        /// @warning    禁止在回调或事件循环中长时间阻塞；msg 为空时只打印错误日志并丢弃
+        /// @return     投递成功返回 Utils::ReturnCode::Success；消息为空或超长返回 InvalidParam
+        /// @warning    禁止在回调或事件循环中长时间阻塞；msg 为空或超过 MAX_LENGTH 时只打印日志并返回 InvalidParam
         /// @note
-        bool Session::reply(unsigned long long msg_id, const std::string& msg)
+        Utils::ReturnCode Session::reply(unsigned long long msg_id, const std::string& msg)
         {
             if (msg.empty())
             {
                 Utils::Out::Release::outWarn("消息为空或者消息id错误");
-                return false;
+                return Utils::ReturnCode::InvalidParam;
             }
 
             if (msg.size() > static_cast<std::size_t>(MAX_LENGTH))
             {
                 Utils::Out::Release::outWarn("消息过长（" + std::to_string(msg.size()) + " > " + std::to_string(MAX_LENGTH) +
                                    "），已丢弃");
-                return false;
+                return Utils::ReturnCode::InvalidParam;
             }
 
             Utils::Out::Debug::outDebug("正在发送回复数据");
 
-            // 发送数据
-            toSend(msg_id, msg);
-
-            return true;
+            // 发送数据（由 toSend 给出最终结果）
+            return toSend(msg_id, msg);
         }
 
         /// @brief      关闭函数

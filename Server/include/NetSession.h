@@ -19,6 +19,7 @@
 #include <boost/asio.hpp>
 
 #include "NetConnection.h" // Session 继承自 Connection（Server 只持有 Session，本身不继承 Connection）
+#include "ReturnCode.h"    // Utils::ReturnCode：reply 的返回值（Success / InvalidParam）
 
 /// @namespace  Net
 /// @brief      网络通讯模块
@@ -82,9 +83,10 @@ namespace Net
             /// @details    线程安全的发送入口（内部 post 到 IO 线程），向该客户端回复一条消息
             /// @param[in] msg_id 消息全局唯一ID
             /// @param[in] msg 消息序列化字符串
-            /// @warning    禁止在回调或事件循环中长时间阻塞；msg 为空或超过 MAX_LENGTH 时返回 false
-            /// @note       返回 false 表示未受理（空消息 / 超长），调用方可据此记日志
-            bool reply(unsigned long long msg_id, const std::string& msg);
+            /// @warning    禁止在回调或事件循环中长时间阻塞；msg 为空或超过 MAX_LENGTH 时返回 InvalidParam
+            /// @return     投递成功返回 Utils::ReturnCode::Success；消息为空或超长返回 InvalidParam
+            /// @note       返回非 Success 表示未受理（空消息 / 超长），调用方可据此记日志
+            Utils::ReturnCode reply(unsigned long long msg_id, const std::string& msg);
 
             /// @brief      关闭函数
             /// @details    置位停止标志并走基类的优雅关闭（先把发送队列发完再断开）

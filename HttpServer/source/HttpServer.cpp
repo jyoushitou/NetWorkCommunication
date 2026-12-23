@@ -369,8 +369,9 @@ namespace Net::Server::HttpServer
                                           {
                                               Utils::Out::Release::outErr("HTTP 会话等待业务回包超时，返回503");
                                               it->markCloseAfterReply();
-                                              if (!it->httpReplay(ErrorBody("busing timeout"),
-                                                                  boost::beast::http::status::service_unavailable))
+                                              if (it->httpReplay(ErrorBody("busing timeout"),
+                                                                 boost::beast::http::status::service_unavailable) !=
+                                                  Utils::ReturnCode::Success)
                                               {
                                                   it->closeSession();
                                               }
@@ -390,8 +391,9 @@ namespace Net::Server::HttpServer
 
                                           // 回不出去（上一条响应还卡在 socket 里没写完）→ 直接断，
                                           // 否则这条连接会永远留在会话表里
-                                          if (!it->httpReplay(ErrorBody("request timeout"),
-                                                              boost::beast::http::status::request_timeout))
+                                          if (it->httpReplay(ErrorBody("request timeout"),
+                                                             boost::beast::http::status::request_timeout) !=
+                                              Utils::ReturnCode::Success)
                                           {
                                               it->closeSession();
                                           }

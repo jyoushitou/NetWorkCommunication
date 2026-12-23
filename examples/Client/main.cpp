@@ -201,9 +201,9 @@ int main()
                 // 自增消息ID，保证同一条消息的ID唯一
                 unsigned long long msg_id = ++g_msg_id;
 
-                // toSend 不再抛异常：返回 false 表示消息非法（空 / 超过 MAX_LENGTH）；
+                // toSend 不再抛异常：返回 Utils::ReturnCode::InvalidParam 表示消息非法（空 / 超过 MAX_LENGTH）；
                 // 发送队列积压超限会在 IO 线程内丢弃并记日志
-                if (client->toSend(msg_id, line))
+                if (client->toSend(msg_id, line) == Utils::ReturnCode::Success)
                 {
                     Utils::Out::Release::outNetMsg(msg_id, "已发送：" + line);
                 }
