@@ -12,11 +12,40 @@
 #include <algorithm>
 #include <chrono>
 #include <thread>
+#include <utility>
 
 namespace Net
 {
     namespace Server
     {
+        namespace
+        {
+            /// @brief 当前会话退出关键字的互斥锁
+            std::mutex gCloseCommandMutex;
+
+            /// @brief 当前会话退出关键字（默认 EXIT；SetCloseCommand 可改）
+            std::string gCloseCommand = CloseCommand;
+        } // namespace
+
+        Utils::ReturnCode SetCloseCommand(std::string command)
+        {
+            // 空关键字会让「空消息」也触发退出，直接拒绝
+            if (command.empty())
+            {
+                return Utils::ReturnCode::InvalidParam;
+            }
+
+            std::lock_guard<std::mutex> lock(gCloseCommandMutex);
+            gCloseCommand = std::move(command);
+            return Utils::ReturnCode::Success;
+        }
+
+        std::string GetCloseCommand()
+        {
+            std::lock_guard<std::mutex> lock(gCloseCommandMutex);
+            return gCloseCommand;
+        }
+
         /// @brief      构造函数
         /// @details    session的构造：接管 socket，保存业务回调、超时时间与发送上限，并初始化活动时间
         /// @param[in] io 连接的io_context
@@ -46,7 +75,7 @@ namespace Net
 
         /// @brief      业务处理
         /// @details    收到消息后的具体业务实现，由基类回调触发：输出消息、调用回调函数并把响应回复给客户端；
-        ///             消息内容等于 CloseCommand 时直接关闭会话
+        ///             消息内容等于当前退出关键字（默认 CloseCommand，可由 SetCloseCommand 修改）时直接关闭会话
         /// @param[in] msg_id 消息全局唯一ID
         /// @param[in] msg 消息序列化字符串
         /// @warning    禁止在回调内部长时间阻塞，会阻塞asio事件循环
@@ -68,7 +97,7 @@ namespace Net
                 return;
             }
 
-            if (msg == CloseCommand)
+            if (msg == GetCloseCommand())
             {
                 // 收到退出信号
                 // 关闭这次会话，最后析构交给Server的监控线程

@@ -34,10 +34,24 @@ namespace Net
     /// @note
     namespace Server
     {
-        /// @brief      会话退出关键字
+        /// @brief      会话退出关键字（默认值）
         /// @details    Session 收到内容等于该字符串的消息时，直接关闭本次会话（不再进入业务回调）
-        /// @note       固定为 "EXIT"，编译期常量
+        /// @note       这里是默认值 "EXIT"（编译期常量）；运行期可用 SetCloseCommand() 自定义
         inline constexpr const char* CloseCommand = "EXIT";
+
+        /// @brief      设置会话退出关键字（自定义魔法字）
+        /// @details    运行期修改：之后 Session::recvToWork 收到内容等于新关键字的消息就直接关闭会话；
+        ///              不调用时默认就是 CloseCommand（"EXIT"）。
+        /// @param[in]  command 新的退出关键字（不能为空）
+        /// @return     设置成功返回 Utils::ReturnCode::Success；command 为空返回 InvalidParam（原值保持不变）
+        /// @warning    全局生效（所有 Session 共用），建议在 start() 之前设置；内部加锁，线程安全
+        /// @note       常量 CloseCommand 是默认值；本函数改的是运行期当前值
+        Utils::ReturnCode SetCloseCommand(std::string command);
+
+        /// @brief      取得当前会话退出关键字
+        /// @return     当前生效的退出关键字副本（默认 "EXIT"）
+        /// @note       线程安全
+        std::string GetCloseCommand();
 
         /// @brief 服务端主动通知的保留消息 ID
         /// @details 与客户端连接测试（Net::CheckConnectionReturnMsgId = 0）区分开：
@@ -143,7 +157,8 @@ namespace Net
 
         protected:
             /// @brief      业务处理
-            /// @details    收到消息后的具体业务实现，由基类回调触发：内容为 CloseCommand 时关闭会话，
+            /// @details    收到消息后的具体业务实现，由基类回调触发：内容等于当前退出关键字
+            ///             （默认 CloseCommand = "EXIT"，可由 SetCloseCommand() 修改）时关闭会话，
             ///             否则转交 HF 处理（HF 为空时也关闭会话）
             /// @param[in] msg_id 消息全局唯一ID
             /// @param[in] msg 消息序列化字符串

@@ -116,7 +116,7 @@ if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND NOT CMAKE_GENERATOR_PLATFORM) # 
 endif() # 平台默认值设置结束
 
 project(NetWorkCommunication # 声明工程：确定 PROJECT_NAME / PROJECT_VERSION，并触发编译器探测
-    VERSION 1.4.0 # 版本号：会写进 jyoushitou-commonnet-config-version.cmake，供下游 find_package(jyoushitou-commonnet 1.2) 做兼容判断
+    VERSION 1.5.0 # 版本号：会写进 jyoushitou-commonnet-config-version.cmake，供下游 find_package(jyoushitou-commonnet 1.2) 做兼容判断
     DESCRIPTION "Boost.Asio based C++ network communication library" # 工程描述，仅作文档用途
     LANGUAGES CXX) # 只启用 C++：纯 C++ 工程，不必让 CMake 额外探测 C 编译器
 

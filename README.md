@@ -26,7 +26,7 @@
 - 独立的发送/接收缓冲区类（`MsgNode` / `RecvNode` / `SendNode`）
 - 连接基类 `Net::Connection`（继承 `enable_shared_from_this`），封装 `readHead` / `readBody` / `doSend` / `send` / `toSend` / `stopToClose` / `errToClose` / `offNoDelay`（内部经 `connectionClose` → `continueClose` → `socketClose` 完成关闭），`toSend` 返回 `Utils::ReturnCode`：成功 `Success`，空消息 / 超长返回 `InvalidParam`（不再抛异常）
 - 服务端 `Net::Server::Server`：`start()` 打开监听器并启动失效会话监控线程，`stop()` 幂等优雅退出（可重复调用；`stop()` 之后还能再次 `start()` 重新监听）；`stop()` **第一次调用就真正关闭**（关 acceptor + 关会话），析构阶段也会同步收尾
-- 服务端会话 `Net::Server::Session`：回调式业务处理（`HandleFunction` 签名为 `void(const std::shared_ptr<Session>&, const unsigned long long&, const std::string&)`，回调内调用 `session->reply(msg_id, msg)` 回复；`reply` 返回 `Utils::ReturnCode`，成功 `Success`、超长/空消息返回 `InvalidParam`），空闲超时自动断开（默认 60s），优雅关闭超过 30s 宽限期后强制断开，收到关闭命令 `"EXIT"`（`kCloseCommand`）即关闭会话
+- 服务端会话 `Net::Server::Session`：回调式业务处理（`HandleFunction` 签名为 `void(const std::shared_ptr<Session>&, const unsigned long long&, const std::string&)`，回调内调用 `session->reply(msg_id, msg)` 回复；`reply` 返回 `Utils::ReturnCode`，成功 `Success`、超长/空消息返回 `InvalidParam`），空闲超时自动断开（默认 60s），优雅关闭超过 30s 宽限期后强制断开，收到退出关键字（默认 `CloseCommand` = `"EXIT"`，可用 `Net::Server::SetCloseCommand()` 自定义，`GetCloseCommand()` 查询）即关闭会话
 - 服务端支持**最大并发连接数**（`maxConnections`，默认 1024，达到上限直接拒绝新连接）与**保留消息 ID**（0 = 连接测试、1 = 空闲超时提醒、2 = 忙超时提醒，业务建议从 1000 起）
 - 客户端 `Net::Client::Client`：`Connect()` 异步解析并连接（`resolver` 为成员保证生命周期），连接成功后 `start()` 先发送 ID 为 `Net::kConnCheckMsgId`（0）的 `"check connection"` 测试消息再开始读；`toSend` / `stop` 均线程安全
 - 客户端支持独立的关闭回调 `Net::Client::CloseFunction`（`std::function<void(const boost::system::error_code)>`），解析 / 连接失败或出错时通知业务侧，内部 `closeNotifiedByUser` 保证最多回调一次
@@ -629,7 +629,7 @@ client->toSend(1001, "查询订单: 20240001");
 | 场景                       | 消息 ID 用法                                                 |
 | -------------------------- | ------------------------------------------------------------ |
 | 连接测试                   | 库内部连接成功后自动 `toSend(Net::MsgId::CheckConnection /* 3 */, "Check connection")` |
-| 退出会话                   | 发 `msg_id = Net::MsgId::Exit /* 0 */`，服务端收到即 `closeSession()`（payload 写 "EXIT" 也兼容） |
+| 退出会话                   | 发 `msg_id = Net::MsgId::Exit /* 0 */`，服务端收到即 `closeSession()`；或让 payload 等于退出关键字（默认 `"EXIT"`，可用 `Net::Server::SetCloseCommand()` 自定义），同样直接关闭会话 |
 | 服务端超时提醒             | 库内部使用 `Net::MsgId::ServerTimeout`(1) / `ServerBusyTimeout`(2) |
 | 需要命令字区分业务         | `toSend(1001, data)` 显式指定，服务端按 ID 分发              |
 | 需要追踪一条消息的完整链路 | 发送端记录分配的 ID，服务端用同一 ID 回复                    |
