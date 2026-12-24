@@ -42,8 +42,9 @@ namespace Net
     /// @details    客户端连接成功后发的那条 "check connection" 用它；
     ///             服务端超时提醒用 Net::Server::ServerTimeoutMsgId(1)/ServerBusyTimeoutMsgId(2)，
     ///             业务消息建议从 1000 起
-    /// @note       实际取值来自 NetMsgId.h 的 Net::MsgId::CheckConnection，这里保留旧名字做兼容
-    inline constexpr unsigned long long CheckConnectionReturnMsgId = MsgId::CheckConnection;
+    /// @note       实际取值来自 NetMsgId.h 的 Net::MsgId::SpecialMsgId::CheckConnection，这里保留旧名字做兼容
+    inline constexpr unsigned long long CheckConnectionReturnMsgId =
+        static_cast<unsigned long long>(MsgId::SpecialMsgId::CheckConnection);
 
     /// @brief      无效消息 ID（全 1）
     /// @details    没有 ID 的 RecvNode 用它与真实 ID 区分

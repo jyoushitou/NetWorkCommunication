@@ -29,46 +29,16 @@ namespace Net
     namespace MsgId
     {
         /// @brief      保留 ID 枚举（全部已登记的库内保留 ID）
-        /// @details    与下面同名常量一一对应，**数值只在这里写一次**（常量由枚举强转而来）；
+        /// @details    **保留 msg_id 的数值只在这里写一次**；比较 / 分发一律用这个枚举
+        ///              （或 static_cast<unsigned long long> 转成协议里的 uint64）。
         ///              用枚举做 switch 分发更直观，也不用在调用处写裸数字。
-        /// @note       新增保留 ID 时：先在枚举里加一项，再让同名常量指向它
+        /// @note       新增保留 ID 时：在枚举里加一项，并在 NameOf() 的 switch 里补一条 case
         enum class SpecialMsgId : unsigned long long
         {
-            Exit = 0ULL,              ///< 退出：收到即关闭本次会话
+            Exit = 0ULL,              ///< 退出：收到即关闭本次会话（payload 仍可写 "EXIT" 走兼容路径）
             ServerTimeout = 1ULL,     ///< 服务端空闲超时提醒（发完即关闭）
             ServerBusyTimeout = 2ULL, ///< 服务端忙超时提醒（业务长时间未回包）
-            CheckConnection = 3ULL,   ///< 连接测试：客户端连上后自动发的那条
-        };
-
-        /// @brief 退出：收到即关闭本次会话
-        /// @details **0 是唯一的"退出"ID**：服务端收到它直接 closeSession()，不进入业务回调。
-        ///          payload 仍可写 "EXIT"（旧约定的兼容路径），但只发 0 就已经足够。
-        /// @note   取值来自 SpecialMsgId::Exit
-        inline constexpr unsigned long long Exit = static_cast<unsigned long long>(SpecialMsgId::Exit);
-
-        /// @brief 服务端空闲超时提醒
-        /// @details 会话长时间没收到消息时，服务端先发一条提醒再关闭
-        /// @note  取值来自 SpecialMsgId::ServerTimeout
-        inline constexpr unsigned long long ServerTimeout = static_cast<unsigned long long>(SpecialMsgId::ServerTimeout);
-
-        /// @brief 服务端忙超时提醒
-        /// @details 业务回调长时间没回包时，服务端发这条提示后断开连接
-        /// @note  取值来自 SpecialMsgId::ServerBusyTimeout
-        inline constexpr unsigned long long ServerBusyTimeout =
-            static_cast<unsigned long long>(SpecialMsgId::ServerBusyTimeout);
-
-        /// @brief 连接测试：客户端连上后自动发的那条
-        /// @details payload 为 startClient() 传入的文本（默认 "Check connection"）
-        /// @note  历史上一度占用 ID 0；现在 0 让给"退出"，它挪到 3
-        /// @note  取值来自 SpecialMsgId::CheckConnection
-        inline constexpr unsigned long long CheckConnection = static_cast<unsigned long long>(SpecialMsgId::CheckConnection);
-
-        /// @brief 一条保留 ID 的登记项
-        struct Command
-        {
-            unsigned long long id;   ///< 消息 ID
-            std::string_view name;   ///< 名字（日志 / 排查时用）
-            std::string_view note;   ///< 语义说明
+            CheckConnection = 3ULL,   ///< 连接测试：客户端连上后自动发的那条（历史上一度占用 ID 0）
         };
 
         // ── 保留区 [0, 999] 的分段 ───────────────────────────────────────────
@@ -100,7 +70,7 @@ namespace Net
         /// @note   编译期可用；`IsReserved()` 等价于 `Classify(id) != Range::Business`
         constexpr Range Classify(unsigned long long id) noexcept
         {
-            if (id == Exit)
+            if (id == static_cast<unsigned long long>(SpecialMsgId::Exit))
             {
                 return Range::Exit;
             }
@@ -139,16 +109,6 @@ namespace Net
             }
         }
 
-        /// @brief 已知的保留 ID 清单
-        /// @details 新增特殊 ID 时**只在这里加一条**，并同步更新文档；
-        ///          这样 `NameOf()` 自动可用，两端也不会各写一份数字
-        inline constexpr std::array<Command, 4> kCommands{{
-            {Exit, "Exit", "退出：收到即关闭会话（唯一的退出 ID）"},
-            {ServerTimeout, "ServerTimeout", "服务端空闲超时提醒（发完即关闭）"},
-            {ServerBusyTimeout, "ServerBusyTimeout", "服务端忙超时提醒（业务长时间未回包）"},
-            {CheckConnection, "CheckConnection", "客户端连接成功后自动发送的连接测试"},
-        }};
-
         /// @brief  判断是否落在保留区间（< 1000）
         /// @param  id 消息 ID
         /// @return 保留区间返回 true
@@ -174,12 +134,18 @@ namespace Net
         /// @note   仅用于日志与排查，不要拿它做分支判断
         constexpr std::string_view NameOf(unsigned long long id) noexcept
         {
-            for (const auto& command : kCommands)
+            switch (static_cast<SpecialMsgId>(id))
             {
-                if (command.id == id)
-                {
-                    return command.name;
-                }
+            case SpecialMsgId::Exit:
+                return "Exit";
+            case SpecialMsgId::ServerTimeout:
+                return "ServerTimeout";
+            case SpecialMsgId::ServerBusyTimeout:
+                return "ServerBusyTimeout";
+            case SpecialMsgId::CheckConnection:
+                return "CheckConnection";
+            default:
+                break;
             }
             return IsReserved(id) ? std::string_view{"<reserved>"} : std::string_view{"<business>"};
         }

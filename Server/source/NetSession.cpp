@@ -89,8 +89,8 @@ namespace Net
             // 获得自身指针
             auto self = getSession();
 
-            // 约定：msg_id == Net::MsgId::Exit(0) 即退出，直接关会话，不进入业务回调
-            if (msg_id == Net::MsgId::Exit)
+            // 约定：msg_id == Net::MsgId::SpecialMsgId::Exit(0) 即退出，直接关会话，不进入业务回调
+            if (msg_id == static_cast<unsigned long long>(Net::MsgId::SpecialMsgId::Exit))
             {
                 Utils::Out::Debug::outDebug("收到退出 ID(0)，关闭会话");
                 closeSession();

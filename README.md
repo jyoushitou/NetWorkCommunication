@@ -628,9 +628,9 @@ client->toSend(1001, "查询订单: 20240001");
 
 | 场景                       | 消息 ID 用法                                                 |
 | -------------------------- | ------------------------------------------------------------ |
-| 连接测试                   | 库内部连接成功后自动 `toSend(Net::MsgId::CheckConnection /* 3 */, "Check connection")` |
-| 退出会话                   | 发 `msg_id = Net::MsgId::Exit /* 0 */`，服务端收到即 `closeSession()`；或让 payload 等于退出关键字（默认 `"EXIT"`，可用 `Net::Server::SetCloseCommand()` 自定义），同样直接关闭会话 |
-| 服务端超时提醒             | 库内部使用 `Net::MsgId::ServerTimeout`(1) / `ServerBusyTimeout`(2) |
+| 连接测试                   | 库内部连接成功后自动 `toSend(Net::MsgId::SpecialMsgId::CheckConnection /* 3 */, "Check connection")` |
+| 退出会话                   | 发 `msg_id = Net::MsgId::SpecialMsgId::Exit /* 0 */`，服务端收到即 `closeSession()`；或让 payload 等于退出关键字（默认 `"EXIT"`，可用 `Net::Server::SetCloseCommand()` 自定义），同样直接关闭会话 |
+| 服务端超时提醒             | 库内部使用 `Net::MsgId::SpecialMsgId::ServerTimeout`(1) / `ServerBusyTimeout`(2) |
 | 需要命令字区分业务         | `toSend(1001, data)` 显式指定，服务端按 ID 分发              |
 | 需要追踪一条消息的完整链路 | 发送端记录分配的 ID，服务端用同一 ID 回复                    |
 | 自动生成唯一 ID            | 调用方自行维护计数器（示例中为 `std::atomic` 的 `g_msg_id`） |
@@ -657,9 +657,9 @@ constexpr auto exitId   = Net::MsgId::SpecialMsgId::Exit;             // 0
 constexpr auto checkId  = Net::MsgId::SpecialMsgId::CheckConnection;  // 3
 ```
 
-新增一个特殊 ID 时只需要在 `Net::MsgId::SpecialMsgId` 枚举里加一项（并让同名常量指向它），
-再在 `Net::MsgId::kCommands` 里加一条登记（`id` / `name` / `note`）：
-`NameOf()` 自动可用，区间归属由 `Classify()` 统一判定，不必改别处。
+新增一个特殊 ID 时只需要在 `Net::MsgId::SpecialMsgId` 枚举里加一项，
+再在 `NameOf()` 的 `switch` 里补一条 `case`；
+区间归属由 `Classify()` 统一判定，不必改别处。
 
 > 本库**不会**自动分配消息 ID：`toSend` / `reply` 均要求显式传入 `msg_id`，需要自增 ID 时由业务侧自行维护。
 > 区间是**约定**而非校验：`toSend` 接受任意 `uint64`，协议层没有"非法 ID"的概念。

@@ -51,7 +51,7 @@ namespace Net
         /// @note       基类的读取流程幂等（started 标志），但本函数每次调用都会再发一条测试消息
         void Client::startClient(std::string testMsg)
         {
-            // 发出连接测试请求（保留 ID 0，见 Net::CheckConnectionReturnMsgId）
+            // 发出连接测试请求（保留 ID 3，见 Net::CheckConnectionReturnMsgId）
             // 消息内容由调用方决定（默认 "Check connection"）：协议只约定 ID，不校验文本
             toSend(Net::CheckConnectionReturnMsgId, testMsg);
 
