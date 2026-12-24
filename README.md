@@ -651,9 +651,14 @@ client->toSend(1001, "查询订单: 20240001");
 constexpr bool reserved = Net::MsgId::IsReserved(999);      // true
 constexpr auto range    = Net::MsgId::Classify(0);          // Net::MsgId::Range::Exit
 constexpr auto name     = Net::MsgId::NameOf(1);            // "ServerTimeout"
+
+// 枚举组：全部已登记的库内保留 ID（数值只在这里写一次，上面的常量由它强转而来）
+constexpr auto exitId   = Net::MsgId::SpecialMsgId::Exit;             // 0
+constexpr auto checkId  = Net::MsgId::SpecialMsgId::CheckConnection;  // 3
 ```
 
-新增一个特殊 ID 时只需要在 `Net::MsgId::kCommands` 里加一条（`id` / `name` / `note`）：
+新增一个特殊 ID 时只需要在 `Net::MsgId::SpecialMsgId` 枚举里加一项（并让同名常量指向它），
+再在 `Net::MsgId::kCommands` 里加一条登记（`id` / `name` / `note`）：
 `NameOf()` 自动可用，区间归属由 `Classify()` 统一判定，不必改别处。
 
 > 本库**不会**自动分配消息 ID：`toSend` / `reply` 均要求显式传入 `msg_id`，需要自增 ID 时由业务侧自行维护。

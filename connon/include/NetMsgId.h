@@ -28,23 +28,40 @@ namespace Net
     ///              由服务端/客户端在业务层自行遵守
     namespace MsgId
     {
+        /// @brief      保留 ID 枚举（全部已登记的库内保留 ID）
+        /// @details    与下面同名常量一一对应，**数值只在这里写一次**（常量由枚举强转而来）；
+        ///              用枚举做 switch 分发更直观，也不用在调用处写裸数字。
+        /// @note       新增保留 ID 时：先在枚举里加一项，再让同名常量指向它
+        enum class SpecialMsgId : unsigned long long
+        {
+            Exit = 0ULL,              ///< 退出：收到即关闭本次会话
+            ServerTimeout = 1ULL,     ///< 服务端空闲超时提醒（发完即关闭）
+            ServerBusyTimeout = 2ULL, ///< 服务端忙超时提醒（业务长时间未回包）
+            CheckConnection = 3ULL,   ///< 连接测试：客户端连上后自动发的那条
+        };
+
         /// @brief 退出：收到即关闭本次会话
         /// @details **0 是唯一的"退出"ID**：服务端收到它直接 closeSession()，不进入业务回调。
         ///          payload 仍可写 "EXIT"（旧约定的兼容路径），但只发 0 就已经足够。
-        inline constexpr unsigned long long Exit = 0ULL;
+        /// @note   取值来自 SpecialMsgId::Exit
+        inline constexpr unsigned long long Exit = static_cast<unsigned long long>(SpecialMsgId::Exit);
 
         /// @brief 服务端空闲超时提醒
         /// @details 会话长时间没收到消息时，服务端先发一条提醒再关闭
-        inline constexpr unsigned long long ServerTimeout = 1ULL;
+        /// @note  取值来自 SpecialMsgId::ServerTimeout
+        inline constexpr unsigned long long ServerTimeout = static_cast<unsigned long long>(SpecialMsgId::ServerTimeout);
 
         /// @brief 服务端忙超时提醒
         /// @details 业务回调长时间没回包时，服务端发这条提示后断开连接
-        inline constexpr unsigned long long ServerBusyTimeout = 2ULL;
+        /// @note  取值来自 SpecialMsgId::ServerBusyTimeout
+        inline constexpr unsigned long long ServerBusyTimeout =
+            static_cast<unsigned long long>(SpecialMsgId::ServerBusyTimeout);
 
         /// @brief 连接测试：客户端连上后自动发的那条
         /// @details payload 为 startClient() 传入的文本（默认 "Check connection"）
         /// @note  历史上一度占用 ID 0；现在 0 让给"退出"，它挪到 3
-        inline constexpr unsigned long long CheckConnection = 3ULL;
+        /// @note  取值来自 SpecialMsgId::CheckConnection
+        inline constexpr unsigned long long CheckConnection = static_cast<unsigned long long>(SpecialMsgId::CheckConnection);
 
         /// @brief 一条保留 ID 的登记项
         struct Command
